@@ -4,6 +4,7 @@ import { useInfo } from '../App.tsx';
 import { api } from '../api.ts';
 import { BarChart, LineChart } from '../components/Charts.tsx';
 import { ErrorState, Loading, toast, useLoad } from '../components/ui.tsx';
+import { WeighInImportSheet } from '../components/WeighInImportSheet.tsx';
 import { parseNumber } from '../food.ts';
 import { grams, kcal, kg, num, shortDate } from '../format.ts';
 import { t } from '../i18n.ts';
@@ -16,6 +17,7 @@ export default function ProgressPage() {
   const { data, error, loading, reload } = useLoad(() => Promise.all([api.progress(range), api.bodyWeights()]), [range]);
   const [weight, setWeight] = useState('');
   const [busy, setBusy] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   if (loading && !data) return <Loading />;
   if (error && !data) return <ErrorState message={error} onRetry={reload} />;
@@ -118,6 +120,9 @@ export default function ProgressPage() {
               ))}
           </div>
         )}
+        <button type="button" className="link-btn small" style={{ justifySelf: 'start' }} onClick={() => setImporting(true)}>
+          {t('Import weigh-ins (FatSecret, CSV)…', 'Wegingen importeren (FatSecret, CSV)…')}
+        </button>
       </section>
 
       <section className="section stack" aria-label={t('Intake', 'Inname')}>
@@ -193,6 +198,7 @@ export default function ProgressPage() {
           />
         </section>
       )}
+      <WeighInImportSheet open={importing} onClose={() => setImporting(false)} onDone={() => void reload()} />
     </main>
   );
 }

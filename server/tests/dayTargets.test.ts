@@ -136,6 +136,26 @@ test('body weight: the latest weigh-in is the profile weight; editing the profil
   assert.equal((await call('POST', '/api/body-weights', { weightKg: 10 })).status, 400);
 });
 
+test('importing weigh-ins: added, days that have one kept unless overwriting, the future refused, the profile follows', async () => {
+  await call('PUT', '/api/profile', spec); // logs 80 kg today
+  const history = [
+    { date: addDays(today, -30), weightKg: 84.2 },
+    { date: addDays(today, -20), weightKg: 83.1 },
+    { date: today, weightKg: 81.5 },
+  ];
+  let r = (await call('POST', '/api/body-weights/import', { entries: history })).body;
+  assert.deepEqual([r.added, r.updated, r.skipped], [2, 0, 1], 'today already had one');
+  assert.deepEqual(r.entries.map((e: any) => e.weightKg), [84.2, 83.1, 80]);
+
+  r = (await call('POST', '/api/body-weights/import', { entries: history, overwrite: true })).body;
+  assert.deepEqual([r.added, r.updated, r.skipped], [0, 3, 0]);
+  assert.equal((await call('GET', '/api/profile')).body.profile.weightKg, 81.5, 'the profile follows the latest');
+
+  assert.equal((await call('POST', '/api/body-weights/import', { entries: [{ date: addDays(today, 1), weightKg: 80 }] })).status, 400, 'not in the future');
+  assert.equal((await call('POST', '/api/body-weights/import', { entries: [{ date: today, weightKg: 12 }] })).status, 400);
+  assert.equal((await call('POST', '/api/body-weights/import', { entries: [] })).status, 400);
+});
+
 test('adaptive maintenance after 28 days of stable weight on 2600 kcal, at most 150 kcal from last week', async () => {
   await call('PUT', '/api/profile', spec);
   for (let i = 1; i <= 28; i++) {
