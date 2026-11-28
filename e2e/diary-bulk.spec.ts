@@ -102,12 +102,20 @@ for (const lang of ['en', 'nl'] as const) {
     await expect(sheet).toHaveCount(0);
     expect(await dayOf(request, addDays(today, 1))).toEqual([[3, oatsName, 100]]);
 
-    // Delete the oats and the apple at once.
+    // Delete the oats and the apple at once, the apple also where it was copied ahead (lunch, 6 later days). The oats
+    // copied to dinner tomorrow are another meal and stay.
     await select();
     await row(meal('Breakfast', 'Ontbijt'), oatsName).click();
     await row(meal('Lunch', 'Lunch'), appleName).click();
     await bar.getByRole('button', { name: T('Delete', 'Verwijderen') }).click();
+    await sheet.getByRole('button', { name: T('Also later days', 'Ook latere dagen') }).click();
+    await expect(sheet).toContainText(T('Also 6 items on later days', 'Ook 6 items op latere dagen'));
+    await sheet.getByRole('button', { name: T('Delete 8 items', '8 items verwijderen') }).click();
+    await expect(sheet).toHaveCount(0);
     await expect(total).toContainText('100 kcal');
+    expect(await dayOf(request, addDays(today, 2))).toEqual([[2, milkName, 200]]);
+    expect(await dayOf(request, addDays(today, 7))).toEqual([[2, milkName, 200]]);
+    expect(await dayOf(request, addDays(today, 1))).toEqual([[3, oatsName, 100]]);
     await expect(total.getByText(T('not synced yet', 'nog niet gesynchroniseerd'))).toHaveCount(0);
     await page.reload();
     await expect(total).toContainText('100 kcal');

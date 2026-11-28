@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { langOf, UserError } from '../i18n.ts';
-import { copyEntries, deleteEntry, getDay, moveEntries, putEntry } from '../services/diary.ts';
+import { copyEntries, deleteEntries, deleteEntry, getDay, moveEntries, putEntry } from '../services/diary.ts';
 import { today } from '../services/days.ts';
 import { addMeal, listMeals, updateMeal } from '../services/meals.ts';
 import { createSavedMeal, deleteSavedMeal, listSavedMeals, updateSavedMeal } from '../services/savedMeals.ts';
@@ -131,4 +131,6 @@ export async function foodRoutes(app: FastifyInstance) {
 
   app.post('/api/diary/copy', async (req) => copyEntries(req.body, (await context()).lang));
   app.post('/api/diary/move', async (req) => moveEntries(req.body));
+  // Several at once, optionally with the same food on later days (what was copied ahead).
+  app.post('/api/diary/delete', async (req) => deleteEntries(req.body));
 }
