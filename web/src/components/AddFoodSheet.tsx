@@ -145,6 +145,7 @@ export function AddFoodSheet({
   onQuickAdd,
   onNewProduct,
   onDescribe,
+  onVoice,
   onPhoto,
   onPicnicDraft,
   onSavedMeal,
@@ -160,6 +161,8 @@ export function AddFoodSheet({
   onNewProduct?: (name: string) => void;
   /** Only when AI is on: describe or photograph the meal. */
   onDescribe?: () => void;
+  /** Only when AI is on: speak the meal (the browser's speech recognition, or the keyboard's microphone). */
+  onVoice?: () => void;
   onPhoto?: () => void;
   /** A Picnic product without readable nutrition values: complete it as your own product. */
   onPicnicDraft?: (d: NonNullable<PicnicImport['draft']>) => void;
@@ -279,11 +282,16 @@ export function AddFoodSheet({
           onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
         />
         {/* While you search, the results get the room (the keyboard takes half the screen). */}
-        {!query.trim() && (onDescribe || onPhoto) && (
-          <div className="grid-2">
+        {!query.trim() && (onDescribe || onVoice || onPhoto) && (
+          <div className={onVoice ? 'grid-3' : 'grid-2'}>
             {onDescribe && (
               <button className="btn" onClick={onDescribe}>
                 {t('Describe', 'Beschrijven')}
+              </button>
+            )}
+            {onVoice && (
+              <button className="btn" onClick={onVoice}>
+                {t('Speak', 'Inspreken')}
               </button>
             )}
             {onPhoto && (
