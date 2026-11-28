@@ -1,8 +1,8 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import type { AppInfo, Language } from '@shared/types.ts';
 import { api } from './api.ts';
-import { getLang, setLang } from './i18n.ts';
+import { getLang, setLang, t } from './i18n.ts';
 import { BottomNav, ErrorState, Loading, ToastHost } from './components/ui.tsx';
 import AiPage from './pages/AiPage.tsx';
 import CoachPage from './pages/CoachPage.tsx';
@@ -33,12 +33,20 @@ export default function App() {
   // Bumped when the language changes, so every screen remounts and reloads its text.
   const [lang, setLangState] = useState(getLang());
   const [error, setError] = useState<string | null>(null);
+  // The server's version when this page loaded; another one later means a new release is out.
+  const loadedVersion = useRef<string | null>(null);
+  const [updateReady, setUpdateReady] = useState(false);
+  const noteVersion = (i: AppInfo) => {
+    if (loadedVersion.current === null) loadedVersion.current = i.version;
+    else if (i.version !== loadedVersion.current) setUpdateReady(true);
+  };
 
   const load = () => {
     setError(null);
     api
       .info()
       .then((i) => {
+        noteVersion(i);
         if (i.language !== getLang()) {
           setLang(i.language);
           setLangState(i.language);
@@ -52,7 +60,29 @@ export default function App() {
     load();
     const onUnauthorized = () => setInfo((i) => (i ? { ...i, authenticated: false } : i));
     window.addEventListener('open-nutrilog:unauthorized', onUnauthorized);
-    return () => window.removeEventListener('open-nutrilog:unauthorized', onUnauthorized);
+    // An installed app can stay open in the background for days: when it comes back, and every half hour, look for a
+    // new release (and a new day). Quietly: offline it just stays as it is.
+    const check = () => {
+      if (document.visibilityState !== 'visible') return;
+      navigator.serviceWorker
+        ?.getRegistration()
+        .then((r) => r?.update())
+        .catch(() => {});
+      api
+        .info()
+        .then((i) => {
+          noteVersion(i);
+          setInfo((cur) => (cur && cur.today === i.today ? cur : i));
+        })
+        .catch(() => {});
+    };
+    document.addEventListener('visibilitychange', check);
+    const timer = window.setInterval(check, 30 * 60_000);
+    return () => {
+      window.removeEventListener('open-nutrilog:unauthorized', onUnauthorized);
+      document.removeEventListener('visibilitychange', check);
+      window.clearInterval(timer);
+    };
   }, []);
 
   if (error) return <ErrorState message={error} onRetry={load} />;
@@ -68,6 +98,14 @@ export default function App() {
             setLangState(l);
           }}
         >
+          {updateReady && (
+            <div className="update-bar" role="status">
+              <span>{t('A new version is ready', 'Er is een nieuwe versie')}</span>
+              <button type="button" className="btn small-btn primary" onClick={() => window.location.reload()}>
+                {t('Update', 'Bijwerken')}
+              </button>
+            </div>
+          )}
           <div className="shell with-nav">
             <Routes key={lang}>
               <Route path="/" element={info.startPage === 'diary' ? <Navigate to="/diary" replace /> : <TodayPage />} />
