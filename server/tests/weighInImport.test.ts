@@ -55,3 +55,31 @@ test('lines without a date or weight are skipped and counted; a day twice counts
   assert.equal(r.skipped, 4, 'no date, no weight, the future, a day that doesn\'t exist');
   assert.deepEqual(parseWeighIns('2026-11-27 08:15 82,4 kg 18% fat', TODAY).entries, [{ date: '2026-11-27', weightKg: 82.4 }], 'the time and body fat are not the weight');
 });
+
+test('FatSecret\'s weight history (Dutch, two-digit years, a "how well followed" column, the menu around it)', () => {
+  const r = parseWeighIns(
+    `Startdatum: 03 mrt 23
+Datum \tGewicht \tHoe goed gevolgd? \t
+Streefgewicht: 80 kg
+Startgewicht: 95 kg \t
+24 jul 26 \t84,1 kg \tRedelijk Goed \t
+\t
+29 mei 25 \t86,4 kg \tRedelijk Goed \t
+01 feb 25 \t92 kg \tRedelijk Goed \t
+29 dec 24 \t93 kg \tGoed \t
+03 mrt 23 \t95 kg \tRedelijk Goed \t
+ Mijn fatsecret
+ Mijn Gewicht Geschiedenis`,
+    TODAY,
+  );
+  assert.deepEqual(r.entries, [
+    { date: '2023-03-03', weightKg: 95 },
+    { date: '2024-12-29', weightKg: 93 },
+    { date: '2025-02-01', weightKg: 92 },
+    { date: '2025-05-29', weightKg: 86.4 },
+    { date: '2026-07-24', weightKg: 84.1 },
+  ]);
+  assert.equal(r.skipped, 3, 'the start date without a weight, and the goal and start weight without a date');
+  // A two-digit number after the month that would be a future year is the weight.
+  assert.deepEqual(parseWeighIns('27 nov 82 kg', TODAY).entries, [{ date: '2026-11-27', weightKg: 82 }]);
+});

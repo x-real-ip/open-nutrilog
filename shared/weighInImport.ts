@@ -61,11 +61,21 @@ function findDate(line: string, dayFirst: boolean, today: string): { date: strin
     const date = validDate(y, mo, d);
     return date ? { date, rest: line.replace(m[0], ' ') } : null;
   }
-  // "28 nov 2026", "28 november", "November 28, 2026", "Nov 28".
-  const dm = new RegExp(`\\b(\\d{1,2})\\.?\\s+(${MONTH_WORD})\\.?(?:\\s+(\\d{4}))?`, 'i').exec(line);
-  const md = new RegExp(`\\b(${MONTH_WORD})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?(?:\\s+(\\d{4}))?`, 'i').exec(line);
+  // "28 nov 2026", "24 jul 26" (FatSecret), "28 november", "November 28, 2026", "Nov 28". A two-digit year is one
+  // only when it stands on its own ("27 nov 82,7" has no year; "82" is the weight) and isn't in the future.
+  const year = `(?:\\s+(\\d{4}|\\d{2}(?![\\d.,])))?`;
+  const dm = new RegExp(`\\b(\\d{1,2})\\.?\\s+(${MONTH_WORD})\\.?${year}`, 'i').exec(line);
+  const md = new RegExp(`\\b(${MONTH_WORD})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?${year}`, 'i').exec(line);
   const hit = dm ? { d: +dm[1], mo: MONTHS[dm[2].toLowerCase()], y: dm[3], text: dm[0] } : md ? { d: +md[2], mo: MONTHS[md[1].toLowerCase()], y: md[3], text: md[0] } : null;
   if (!hit) return null;
+  if (hit.y?.length === 2) {
+    const date = validDate(2000 + +hit.y, hit.mo, hit.d);
+    if (date && date <= today) return { date, rest: line.replace(hit.text, ' ') };
+    // Not a year after all: the number stays for the weight.
+    const short = hit.text.slice(0, hit.text.length - hit.y.length).trimEnd();
+    const guess = withYear(hit.mo, hit.d, today);
+    return guess ? { date: guess, rest: line.replace(short, ' ') } : null;
+  }
   const date = hit.y ? validDate(+hit.y, hit.mo, hit.d) : withYear(hit.mo, hit.d, today);
   return date ? { date, rest: line.replace(hit.text, ' ') } : null;
 }
