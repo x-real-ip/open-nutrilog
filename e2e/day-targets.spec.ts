@@ -43,8 +43,11 @@ for (const lang of ['en', 'nl'] as const) {
     await page.getByRole('button', { name: T('Save', 'Opslaan'), exact: true }).click();
     await expect(page.getByText(T('add up to 110 %', 'komt uit op 110 %'), { exact: false })).toBeVisible();
     await perMeal.getByLabel(T('Snacks (%)', 'Tussendoortjes (%)')).fill('10');
-    await page.getByRole('button', { name: T('Save', 'Opslaan'), exact: true }).click();
-    await expect(page.getByText(T('Profile saved', 'Profiel opgeslagen'))).toBeVisible();
+    // Saved when the server answers (the toast that says so is only shown for a moment).
+    await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith('/api/profile') && r.request().method() === 'PUT' && r.ok()),
+      page.getByRole('button', { name: T('Save', 'Opslaan'), exact: true }).click(),
+    ]);
 
     // A Saturday gets 300 kcal more (2282), a Monday 120 less (1862); breakfast is a quarter of it.
     const breakfast = page.getByRole('region', { name: T('Breakfast', 'Ontbijt'), exact: true });

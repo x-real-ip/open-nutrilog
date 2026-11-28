@@ -67,8 +67,11 @@ for (const lang of ['en', 'nl'] as const) {
 
     // Choose Today as the start page.
     await page.locator('.field', { hasText: T('Open the app on', 'App openen op') }).getByRole('button', { name: T('Today', 'Vandaag') }).click();
-    await page.getByRole('button', { name: T('Save', 'Opslaan'), exact: true }).click();
-    await expect(page.getByText(T('Profile saved', 'Profiel opgeslagen'))).toBeVisible();
+    // Saved when the server answers (the toast that says so is only shown for a moment).
+    await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith('/api/profile') && r.request().method() === 'PUT' && r.ok()),
+      page.getByRole('button', { name: T('Save', 'Opslaan'), exact: true }).click(),
+    ]);
     await page.goto('/');
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole('heading', { level: 1, name: T('Today', 'Vandaag') })).toBeVisible();
