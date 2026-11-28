@@ -37,7 +37,7 @@ type SheetState =
     }
   | { kind: 'scan'; mealId: number }
   | { kind: 'meal'; meal: Meal }
-  | { kind: 'ai'; mode: 'text' | 'photo'; mealId: number }
+  | { kind: 'ai'; mode: 'text' | 'voice' | 'photo'; mealId: number }
   | { kind: 'bulk'; mode: 'move' | 'copy'; scope: BulkScope; count: number }
   | null;
 
@@ -318,6 +318,7 @@ export default function DiaryPage() {
           toast(t(`Logged “${m.name}”`, `“${m.name}” gelogd`));
         }}
         onDescribe={info.aiConfigured ? () => sheet?.kind === 'add' && setSheet({ kind: 'ai', mode: 'text', mealId: sheet.mealId }) : undefined}
+        onVoice={info.aiConfigured ? () => sheet?.kind === 'add' && setSheet({ kind: 'ai', mode: 'voice', mealId: sheet.mealId }) : undefined}
         onPhoto={info.aiConfigured ? () => sheet?.kind === 'add' && setSheet({ kind: 'ai', mode: 'photo', mealId: sheet.mealId }) : undefined}
       />
       <AmountSheet

@@ -91,6 +91,57 @@ for (const lang of ['en', 'nl'] as const) {
   });
 }
 
+/** A stand-in for the browser's speech recognition that "hears" `said` (none: the browser has no speech recognition). */
+function fakeSpeech(said: string | null) {
+  const w = window as unknown as Record<string, unknown>;
+  delete w.SpeechRecognition;
+  delete w.webkitSpeechRecognition;
+  if (said === null) return;
+  w.webkitSpeechRecognition = class {
+    lang = '';
+    onresult: ((e: unknown) => void) | null = null;
+    onerror: ((e: unknown) => void) | null = null;
+    onend: (() => void) | null = null;
+    start() {
+      setTimeout(() => {
+        this.onresult?.({ results: [{ isFinal: true, 0: { transcript: said } }] });
+        this.onend?.();
+      }, 50);
+    }
+    stop() {}
+    abort() {}
+  };
+}
+
+for (const lang of ['en', 'nl'] as const) {
+  const T = (en: string, nl: string) => (lang === 'nl' ? nl : en);
+
+  test(`speak a meal, and the keyboard's microphone without speech recognition (${lang})`, async ({ page, request }) => {
+    const errors = collectErrors(page);
+    await request.put('/api/profile', { data: { name: 'Test', language: lang, timeZone: '' } });
+    await request.post('/api/products', {
+      data: { nameEn: 'Test bread', nameNl: 'Testbrood', per100: { kcal: 240, protein: 10, carbs: 40, sugars: 3, fat: 3, satFat: 0.5, fibre: 7, salt: 1.1 } },
+    });
+    await page.addInitScript(fakeSpeech, T('two slices of test bread and a dragon fruit', 'twee sneetjes testbrood en een drakenvrucht'));
+    await page.goto('/diary');
+    const sheet = page.getByRole('dialog');
+    await page.getByRole('region', { name: T('Lunch', 'Lunch'), exact: true }).getByRole('button', { name: T('Add food', 'Eten toevoegen') }).click();
+    await sheet.getByRole('button', { name: T('Speak', 'Inspreken') }).click();
+    // Heard, read by the AI right away, matched: confirm and log.
+    await sheet.getByRole('button', { name: T('Log 2 · 258 kcal', '2 loggen · 258 kcal') }).click();
+    await expect(page.getByRole('region', { name: T('Lunch', 'Lunch'), exact: true })).toContainText(T('Test bread', 'Testbrood'));
+
+    // A browser without speech recognition: the keyboard's microphone, in the focused field.
+    await page.addInitScript(fakeSpeech, null);
+    await page.reload();
+    await page.getByRole('region', { name: T('Dinner', 'Avondeten'), exact: true }).getByRole('button', { name: T('Add food', 'Eten toevoegen') }).click();
+    await sheet.getByRole('button', { name: T('Speak', 'Inspreken') }).click();
+    await expect(sheet.getByText(T('Tap the microphone on your keyboard', 'Tik op de microfoon van je toetsenbord'), { exact: false })).toBeVisible();
+    await expect(sheet.getByRole('textbox')).toBeFocused();
+    expect(errors).toEqual([]);
+  });
+}
+
 test('the AI settings page shows AI on, the key only as a hint', async ({ page }) => {
   await page.goto('/ai');
   await expect(page.getByText('AI is on')).toBeVisible();

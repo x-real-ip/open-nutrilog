@@ -114,6 +114,11 @@ export const config = {
     timeoutMs: num('AI_TIMEOUT_MS', 120_000),
   },
 
+  /** Picnic's API (unofficial); only changed by the tests, which run against a fake. */
+  picnic: {
+    baseUrl: str('PICNIC_BASE_URL')?.replace(/\/$/, '') ?? null,
+  },
+
   /** Open Food Facts: barcode lookups (and later the live search) go to this API. */
   off: {
     baseUrl: (str('OFF_BASE_URL') ?? 'https://world.openfoodfacts.org').replace(/\/$/, ''),

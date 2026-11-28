@@ -3,6 +3,7 @@
 // changes it. Only reading: your recent deliveries and product pages. Linking stores the auth key Picnic hands out
 // (settings key 'picnic'); your password is never stored and the key never reaches the browser. Products read from
 // Picnic are kept like the Open Food Facts cache (source 'picnic').
+import { config } from '../config.ts';
 import picnicApi from 'picnic-api';
 import type { PicnicArticle, PicnicImport, PicnicStatus } from '../../shared/types.ts';
 import { KJ_PER_KCAL, round, type Nutrients } from '../../shared/nutrition.ts';
@@ -37,28 +38,32 @@ export interface PicnicApi {
 /** Thrown when Picnic no longer accepts the stored key. */
 export class PicnicAuthError extends Error {}
 
-const PicnicClient = ((picnicApi as unknown as { default?: unknown }).default ?? picnicApi) as new (o: { countryCode: string; authKey?: string }) => any;
+const PicnicClient = ((picnicApi as unknown as { default?: unknown }).default ?? picnicApi) as new (o: { countryCode: string; authKey?: string; url?: string }) => any;
+
+/** A client for the Dutch store, with the given key; the base URL only changes in tests. */
+const client = (authKey?: string) => new PicnicClient({ countryCode: 'NL', authKey, ...(config.picnic.baseUrl ? { url: config.picnic.baseUrl } : {}) });
 
 function isAuthProblem(err: unknown): boolean {
-  return /\b(401|403)\b|unauthori[sz]ed|AUTH_INVALID|auth key/i.test(String((err as Error)?.message ?? err));
+  // "User must verify their second factor": the key is from before the 2FA step, so it can't be used.
+  return /\b(401|403)\b|unauthori[sz]ed|AUTH_INVALID|auth key|second factor/i.test(String((err as Error)?.message ?? err));
 }
 
 const real: PicnicApi = {
   async login(email, password) {
-    const c = new PicnicClient({ countryCode: 'NL' });
-    const r = await c.auth.login(email, password);
+    const r = await client().auth.login(email, password);
     return { authKey: r.authKey, needs2fa: Boolean(r.second_factor_authentication_required) };
   },
   async send2fa(authKey, channel) {
-    await new PicnicClient({ countryCode: 'NL', authKey }).auth.generate2FACode(channel);
+    await client(authKey).auth.generate2FACode(channel);
   },
   async verify2fa(authKey, code) {
-    const c = new PicnicClient({ countryCode: 'NL', authKey });
-    await c.auth.verify2FACode(code);
-    return c.http?.authKey ?? authKey;
+    // Picnic gives a new key once the code is right; the key from before still needs the second factor.
+    const r = await client(authKey).auth.verify2FACode(code);
+    if (!r?.authKey) throw new Error('Picnic gave no key after the 2FA step');
+    return r.authKey;
   },
   async deliveries(authKey, count) {
-    const c = new PicnicClient({ countryCode: 'NL', authKey });
+    const c = client(authKey);
     try {
       const list = ((await c.delivery.getDeliveries(['COMPLETED'])) ?? []).slice(0, count);
       const out: PicnicDelivery[] = [];
@@ -77,7 +82,7 @@ const real: PicnicApi = {
   },
   async product(authKey, id) {
     try {
-      const p = await new PicnicClient({ countryCode: 'NL', authKey }).catalog.getProductDetails(id);
+      const p = await client(authKey).catalog.getProductDetails(id);
       return { name: p.name, brand: p.brand, unitQuantity: p.unitQuantity ?? '', sections: (p.infoSections ?? []).map((s: any) => ({ title: s.title, content: s.content })) };
     } catch (err) {
       if (isAuthProblem(err)) throw new PicnicAuthError(String(err));

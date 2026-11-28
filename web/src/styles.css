@@ -1539,3 +1539,15 @@ body:has(.select-bar) .toast {
     display: none;
   }
 }
+
+/* Speaking a meal: the button pulses while the browser listens. */
+.btn.listening {
+  box-shadow: inset 0 0 0 1.5px var(--plate-red);
+  animation: listening 1.2s ease-in-out infinite;
+}
+
+@keyframes listening {
+  50% {
+    background: color-mix(in srgb, var(--plate-red) 18%, var(--deck-2));
+  }
+}
