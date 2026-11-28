@@ -1551,3 +1551,22 @@ body:has(.select-bar) .toast {
     background: color-mix(in srgb, var(--plate-red) 18%, var(--deck-2));
   }
 }
+
+/* A new release is out while the app stayed open: a quiet bar at the top to reload. */
+.update-bar {
+  position: fixed;
+  top: calc(8px + var(--safe-t));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100% - 24px);
+  padding: 6px 6px 6px 14px;
+  border-radius: 999px;
+  background: var(--deck-2);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
+  font-size: 14px;
+  white-space: nowrap;
+}
