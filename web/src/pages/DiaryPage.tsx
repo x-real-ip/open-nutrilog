@@ -3,11 +3,12 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { DiaryEntry, Meal, Product } from '@shared/types.ts';
 import { sumNutrients } from '@shared/nutrition.ts';
 import { useInfo } from '../App.tsx';
-import { api, ApiError, logSavedMeal, onQueueChange, pendingCount, removeEntry, withPending } from '../api.ts';
+import { api, ApiError, logSavedMeal, onQueueChange, pendingCount, withPending } from '../api.ts';
 import { AddFoodSheet } from '../components/AddFoodSheet.tsx';
 import { AmountSheet } from '../components/AmountSheet.tsx';
 import { BarcodeScanner } from '../components/BarcodeScanner.tsx';
 import { BulkSheet, type BulkScope } from '../components/BulkSheet.tsx';
+import { DeleteSheet } from '../components/DeleteSheet.tsx';
 import { IconBack, IconCheck, IconChevron, IconPlus } from '../components/Icons.tsx';
 import { MealAiSheet } from '../components/MealAiSheet.tsx';
 import { MealSheet } from '../components/MealSheet.tsx';
@@ -39,6 +40,7 @@ type SheetState =
   | { kind: 'meal'; meal: Meal }
   | { kind: 'ai'; mode: 'text' | 'voice' | 'photo'; mealId: number }
   | { kind: 'bulk'; mode: 'move' | 'copy'; scope: BulkScope; count: number }
+  | { kind: 'delete'; entryIds: string[] }
   | null;
 
 /** One day of the diary. "Today" comes from the server, so it follows the profile's time zone. */
@@ -87,14 +89,7 @@ export default function DiaryPage() {
     });
   const picked = selected ? view.entries.filter((e) => selected.has(e.id)) : [];
   const n = picked.length;
-  const items = (k: number) => (k === 1 ? 'item' : 'items');
 
-  const deletePicked = async () => {
-    if (!confirm(t(`Delete ${n} ${items(n)}?`, `${n} ${items(n)} verwijderen?`))) return;
-    for (const e of picked) await removeEntry(e.id, day);
-    setSelected(null);
-    toast(t(`Deleted ${n} ${items(n)}`, `${n} ${items(n)} verwijderd`));
-  };
 
   const openEntry = async (e: DiaryEntry) => {
     if (e.unit === 'kcal') return setSheet({ kind: 'quick', mealId: e.mealId, entry: e });
@@ -251,7 +246,7 @@ export default function DiaryPage() {
             <button className="btn small-btn" disabled={!n} onClick={() => setSheet({ kind: 'bulk', mode: 'copy', scope: { entryIds: picked.map((e) => e.id) }, count: n })}>
               {t('Copy', 'Kopiëren')}
             </button>
-            <button className="btn small-btn danger" disabled={!n} onClick={() => void deletePicked()}>
+            <button className="btn small-btn danger" disabled={!n} onClick={() => setSheet({ kind: 'delete', entryIds: picked.map((e) => e.id) })}>
               {t('Delete', 'Verwijderen')}
             </button>
           </div>
@@ -370,6 +365,16 @@ export default function DiaryPage() {
           sheet?.kind === 'meal' &&
           setSheet({ kind: 'bulk', mode: 'copy', scope: { mealId: sheet.meal.id }, count: view.entries.filter((e) => e.mealId === sheet.meal.id).length })
         }
+      />
+      <DeleteSheet
+        open={sheet?.kind === 'delete'}
+        entryIds={sheet?.kind === 'delete' ? sheet.entryIds : []}
+        day={day}
+        onClose={() => setSheet(null)}
+        onDone={() => {
+          setSelected(null);
+          void reload();
+        }}
       />
       <BulkSheet
         open={sheet?.kind === 'bulk'}

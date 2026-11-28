@@ -91,6 +91,8 @@ export const api = {
   copy: (body: { from: string; to?: string; days?: string[]; mealId?: number | null; entryIds?: string[]; toMealId?: number | null }) =>
     request<DiaryDay & { copied: number }>('POST', '/api/diary/copy', body),
   move: (body: { entryIds: string[]; day?: string | null; mealId?: number | null }) => request<{ moved: number }>('POST', '/api/diary/move', body),
+  deleteEntries: (body: { entryIds: string[]; later?: { until: string | null } | null; dryRun?: boolean }) =>
+    request<{ deleted: number; later: number }>('POST', '/api/diary/delete', body),
 
   savedMeals: () => request<{ savedMeals: SavedMeal[] }>('GET', '/api/saved-meals'),
   createSavedMeal: (name: string, entryIds: string[]) => request<{ savedMeal: SavedMeal }>('POST', '/api/saved-meals', { name, entryIds }),

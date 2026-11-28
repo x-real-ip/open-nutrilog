@@ -246,3 +246,39 @@ export async function moveEntries(raw: unknown): Promise<{ moved: number }> {
     return { moved: rows.length };
   });
 }
+
+export const deleteSchema = z
+  .object({
+    entryIds: z.array(z.uuid()).min(1).max(200),
+    /** Also delete the same food in the same meal on later days, up to this day; null: all later days. */
+    later: z.object({ until: day.nullable().default(null) }).nullable().default(null),
+    /** Only count what would go. */
+    dryRun: z.boolean().default(false),
+  })
+  .strict();
+
+/**
+ * Deletes entries, and with `later` the same food (the same product, or the same name without one) in the same meal on
+ * the days after: for undoing what was copied ahead. Answers how many went (or would go) on the day and later.
+ */
+export async function deleteEntries(raw: unknown): Promise<{ deleted: number; later: number }> {
+  const { entryIds, later, dryRun } = deleteSchema.parse(raw);
+  return tx(async (c) => {
+    const picked = await all('SELECT id, day, meal_id, product_id, name FROM diary_entries WHERE id = ANY($1::uuid[])', [entryIds], c);
+    const laterIds = new Set<string>();
+    if (later) {
+      for (const r of picked) {
+        const rows = await all<{ id: string }>(
+          `SELECT id FROM diary_entries
+           WHERE day > $1 AND ($2::date IS NULL OR day <= $2) AND meal_id = $3
+             AND (CASE WHEN $4::int IS NOT NULL THEN product_id = $4 ELSE product_id IS NULL AND name = $5 END)`,
+          [r.day, later.until, r.meal_id, r.product_id, r.name],
+          c,
+        );
+        for (const x of rows) if (!entryIds.includes(x.id)) laterIds.add(x.id);
+      }
+    }
+    if (!dryRun) await run('DELETE FROM diary_entries WHERE id = ANY($1::uuid[])', [[...picked.map((r) => r.id), ...laterIds]], c);
+    return { deleted: picked.length, later: laterIds.size };
+  });
+}

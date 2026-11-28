@@ -214,6 +214,40 @@ test('copy: selected entries to several days, into their own meal or another one
   assert.equal((await call('POST', '/api/diary/copy', { from: DAY, days: many })).status, 400, 'at most 62 days');
 });
 
+test('delete: several at once, and the same food in the same meal on later days (what was copied ahead)', async () => {
+  const oats = await product('Oats', { per100: per100(370, 13, 60, 7) });
+  const milk = await product('Milk', { per100: per100(50, 3.5, 5, 1.5) });
+  const a = await log(oats.id, { amount: 60, mealId: 1 });
+  const b = await log(milk.id, { amount: 200, mealId: 1 });
+  const q = await log(null, { unit: 'kcal', amount: 90, quick: { name: 'Coffee', kcal: 90, protein: null, carbs: null, fat: null }, mealId: 1 });
+  const later = ['2026-11-28', '2026-11-29', '2026-11-30'];
+  await call('POST', '/api/diary/copy', { from: DAY, days: later, mealId: 1 });
+  await log(oats.id, { day: '2026-11-29', amount: 40, mealId: 2 }); // oats at lunch: another meal, stays
+  await log(oats.id, { day: '2026-11-26', amount: 40, mealId: 1 }); // the day before: stays
+
+  // Counting first: oats on 3 later days, up to the 29th on 2.
+  assert.deepEqual((await call('POST', '/api/diary/delete', { entryIds: [a.id], later: { until: null }, dryRun: true })).body, { deleted: 1, later: 3 });
+  assert.deepEqual((await call('POST', '/api/diary/delete', { entryIds: [a.id], later: { until: '2026-11-29' }, dryRun: true })).body, { deleted: 1, later: 2 });
+  assert.equal((await call('GET', `/api/diary/${DAY}`)).body.entries.length, 3, 'a dry run deletes nothing');
+
+  // Oats and the coffee (no product: by name), on this day and all later days.
+  assert.deepEqual((await call('POST', '/api/diary/delete', { entryIds: [a.id, q.id], later: { until: null } })).body, { deleted: 2, later: 6 });
+  for (const d of [DAY, ...later]) {
+    assert.deepEqual(
+      (await call('GET', `/api/diary/${d}`)).body.entries.filter((e: any) => e.mealId === 1).map((e: any) => e.name),
+      ['Milk'],
+      d,
+    );
+  }
+  assert.equal((await call('GET', '/api/diary/2026-11-29')).body.entries.filter((e: any) => e.mealId === 2).length, 1, 'lunch keeps its oats');
+  assert.equal((await call('GET', '/api/diary/2026-11-26')).body.entries.length, 1, 'earlier days are left alone');
+
+  // Without `later`: only the picked ones.
+  assert.deepEqual((await call('POST', '/api/diary/delete', { entryIds: [b.id] })).body, { deleted: 1, later: 0 });
+  assert.equal((await call('GET', '/api/diary/2026-11-28')).body.entries.length, 1);
+  assert.equal((await call('POST', '/api/diary/delete', { entryIds: ['nope'] })).status, 400);
+});
+
 test('move: entries to another meal and day, values unchanged even after the product changed', async () => {
   const oats = await product('Oats', { per100: per100(370, 13, 60, 7) });
   const a = await log(oats.id, { amount: 60, mealId: 1 });
