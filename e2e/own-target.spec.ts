@@ -34,8 +34,11 @@ for (const lang of ['en', 'nl'] as const) {
     await page.locator('.field', { hasText: T('Calorie target', 'Caloriedoel') }).getByRole('button', { name: T('My own', 'Zelf instellen') }).click();
     await page.getByLabel(T('My target on a rest day (kcal)', 'Mijn doel op een rustdag (kcal)')).fill('2100');
     await page.getByLabel(T('Weekly average', 'Weekgemiddelde'), { exact: false }).check();
-    await page.getByRole('button', { name: T('Save', 'Opslaan'), exact: true }).click();
-    await expect(page.getByText(T('Profile saved', 'Profiel opgeslagen'))).toBeVisible();
+    // Saved when the server answers (the toast that says so is only shown for a moment).
+    await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith('/api/profile') && r.request().method() === 'PUT' && r.ok()),
+      page.getByRole('button', { name: T('Save', 'Opslaan'), exact: true }).click(),
+    ]);
     const { profile } = await (await request.get('/api/profile')).json();
     expect([profile.kcalOverride, profile.weekAverage]).toEqual([2100, true]);
 

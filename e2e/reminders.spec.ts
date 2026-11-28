@@ -27,8 +27,11 @@ for (const lang of ['en', 'nl'] as const) {
     await section.getByLabel('Lunch').fill('13:00');
     await section.getByLabel(T('Weigh-in', 'Wegen')).fill('08:00');
     await section.getByLabel(T('Summary of the day', 'Samenvatting van de dag')).fill('21:30');
-    await page.getByRole('button', { name: T('Save', 'Opslaan'), exact: true }).click();
-    await expect(page.getByText(T('Profile saved', 'Profiel opgeslagen'))).toBeVisible();
+    // Saved when the server answers (the toast that says so is only shown for a moment).
+    await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith('/api/profile') && r.request().method() === 'PUT' && r.ok()),
+      page.getByRole('button', { name: T('Save', 'Opslaan'), exact: true }).click(),
+    ]);
 
     const { profile } = await (await request.get('/api/profile')).json();
     expect(profile.reminders).toEqual({ meals: [{ mealId: 2, time: '13:00' }], weighIn: '08:00', summary: '21:30' });
@@ -36,8 +39,11 @@ for (const lang of ['en', 'nl'] as const) {
     // Cleared again: no reminders.
     await page.reload();
     await section.getByLabel('Lunch').fill('');
-    await page.getByRole('button', { name: T('Save', 'Opslaan'), exact: true }).click();
-    await expect(page.getByText(T('Profile saved', 'Profiel opgeslagen'))).toBeVisible();
+    // Saved when the server answers (the toast that says so is only shown for a moment).
+    await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith('/api/profile') && r.request().method() === 'PUT' && r.ok()),
+      page.getByRole('button', { name: T('Save', 'Opslaan'), exact: true }).click(),
+    ]);
     expect((await (await request.get('/api/profile')).json()).profile.reminders.meals).toEqual([]);
     expect(errors).toEqual([]);
   });
