@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { deleteBodyWeight, listBodyWeights, logBodyWeight } from '../services/bodyWeight.ts';
+import { deleteBodyWeight, importBodyWeights, listBodyWeights, logBodyWeight } from '../services/bodyWeight.ts';
 import { progress, setMark, targetFor } from '../services/dayTargets.ts';
 import { changeFast, deleteFast, endFast, getFasting, startFast } from '../services/fasting.ts';
 import { DAY_PATTERN } from '../services/days.ts';
@@ -24,6 +24,8 @@ export async function targetRoutes(app: FastifyInstance) {
 
   app.get('/api/body-weights', async () => ({ entries: await listBodyWeights() }));
   app.post('/api/body-weights', async (req) => ({ entries: await logBodyWeight(req.body) }));
+  // A weight history from another app, parsed in the PWA (shared/weighInImport.ts) and checked here.
+  app.post('/api/body-weights/import', { bodyLimit: 2 * 1024 * 1024 }, async (req) => importBodyWeights(req.body));
   app.delete('/api/body-weights/:id', async (req) => {
     const { id } = z.object({ id: z.coerce.number().int() }).parse(req.params);
     return { entries: await deleteBodyWeight(id) };

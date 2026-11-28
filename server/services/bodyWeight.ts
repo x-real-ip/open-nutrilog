@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import type { BodyWeightEntry, Profile } from '../../shared/types.ts';
 import { all, getPool, nowIso, one, run, type Queryable } from '../db.ts';
+import { UserError } from '../i18n.ts';
 import { DAY_PATTERN, today } from './days.ts';
 import { getProfile, saveProfile, timeZoneOf } from './profile.ts';
 import { sendWeight } from './strength.ts';
@@ -66,4 +67,41 @@ export async function applyBodyWeight(day: string, weightKg: number | null): Pro
   if (weightKg === null) await run('DELETE FROM body_weights WHERE measured_on = $1', [day]);
   else await recordBodyWeight(weightKg, day);
   await syncProfile();
+}
+
+export const importSchema = z
+  .object({
+    entries: z.array(z.object({ date: z.string().regex(DAY_PATTERN), weightKg: z.number().min(30).max(300) }).strict()).min(1).max(10_000),
+    /** Replace days that already have a weigh-in; else those are kept. */
+    overwrite: z.boolean().default(false),
+  })
+  .strict();
+
+/**
+ * Many weigh-ins at once, e.g. a history from another app. Days in the future are refused; days that already have one
+ * are kept unless `overwrite`. Each one goes to Open Strength like any weigh-in.
+ */
+export async function importBodyWeights(raw: unknown): Promise<{ added: number; updated: number; skipped: number; entries: BodyWeightEntry[] }> {
+  const { entries, overwrite } = importSchema.parse(raw);
+  const now = today(timeZoneOf(await getProfile()));
+  if (entries.some((e) => e.date > now)) throw new UserError(400, 'A weigh-in can’t be in the future.', 'Een weging kan niet in de toekomst liggen.');
+  const existing = new Set((await all<{ day: string }>('SELECT measured_on AS day FROM body_weights')).map((r) => r.day));
+  let added = 0;
+  let updated = 0;
+  let skipped = 0;
+  const seen = new Set<string>();
+  for (const e of entries) {
+    if (seen.has(e.date)) continue;
+    seen.add(e.date);
+    if (existing.has(e.date) && !overwrite) {
+      skipped++;
+      continue;
+    }
+    await recordBodyWeight(e.weightKg, e.date);
+    if (existing.has(e.date)) updated++;
+    else added++;
+    await sendWeight(e.date, Math.round(e.weightKg * 10) / 10);
+  }
+  await syncProfile();
+  return { added, updated, skipped, entries: await listBodyWeights() };
 }
