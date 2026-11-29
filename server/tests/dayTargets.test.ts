@@ -282,7 +282,7 @@ test('week report: last week by default; complete days only; protein days; trend
   assert.deepEqual([r.proteinHitDays, r.proteinTargetDays], [1, 3], '170 g reaches 95 % of 160 g; 100 g does not');
   assert.equal(r.avgProteinG, 123);
   assert.equal(r.trainingDays, 0);
-  assert.deepEqual([r.trendStartKg, r.trendEndKg, r.trendChangeKg, r.weighIns], [80, 79.8, -0.2, 1]);
+  assert.deepEqual([r.trendStartKg, r.trendEndKg, r.trendChangeKg, r.weighIns], [80, 78.77, -1.23, 1], 'nine days on, the trend moves 1 − 0.9^9 of the way');
   assert.deepEqual(r.topFoods, [
     { name: 'x', kcal: 7300, times: 4 },
     { name: 'Cake', kcal: 300, times: 1 },

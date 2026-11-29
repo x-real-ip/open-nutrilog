@@ -357,7 +357,7 @@ export async function progress(numDays: number): Promise<ProgressResponse> {
     isTrainingDay: d.isTrainingDay,
   }));
 
-  const trend = ewma(ws.map((w) => w.kg));
+  const trend = ewma(ws);
   const weights = ws.map((w, i) => ({ date: w.date, weightKg: w.kg, trendKg: Math.round(trend[i] * 100) / 100 }));
   const trendOn = (day: string) => [...weights].reverse().find((w) => w.date <= day)?.trendKg ?? null;
   const nowTrend = trendOn(now);
