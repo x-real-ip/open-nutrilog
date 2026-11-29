@@ -5,7 +5,7 @@ import { addDaysTo, dayLabel } from '../format.ts';
 import { t } from '../i18n.ts';
 import { Sheet, toast } from './ui.tsx';
 
-/** A meal's menu: copy it to or from other days, rename it, or hide it. */
+/** A meal's menu: copy it to or from other days, rename, hide or delete it. */
 export function MealSheet({
   open,
   meal,
@@ -150,6 +150,17 @@ export function MealSheet({
             {meal.hidden ? t('Show again', 'Weer tonen') : t('Hide meal', 'Maaltijd verbergen')}
           </button>
         </div>
+        {/* Only a meal with nothing logged on any day can go; the server says so otherwise. */}
+        <button
+          className="link-btn small"
+          style={{ justifySelf: 'start' }}
+          disabled={busy}
+          onClick={() => {
+            if (confirm(t(`Delete “${meal.name}”?`, `“${meal.name}” verwijderen?`))) void run(() => api.deleteMeal(meal.id), t('Meal deleted', 'Maaltijd verwijderd'));
+          }}
+        >
+          {t('Delete meal', 'Maaltijd verwijderen')}
+        </button>
       </div>
     </Sheet>
   );

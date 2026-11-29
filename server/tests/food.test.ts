@@ -92,6 +92,35 @@ test('meals: four defaults in both languages, rename and hide, and they come bac
   assert.equal(meals.at(-1).position, 5);
 });
 
+test('meals: delete one without logged items; one with items can only be hidden; its reminder goes, the shares scale back to 100 %', async () => {
+  const added = (await call('POST', '/api/meals', { name: 'Kwark' })).body.meals.at(-1);
+  const put = await call('PUT', '/api/profile', {
+    language: 'nl',
+    mealShares: [{ mealId: 1, pct: 20 }, { mealId: 3, pct: 40 }, { mealId: added.id, pct: 40 }],
+    reminders: { meals: [{ mealId: added.id, time: '10:00' }, { mealId: 1, time: '08:00' }], weighIn: null, summary: null },
+  });
+  assert.equal(put.status, 200, JSON.stringify(put.body));
+  const entry = await log(null, { unit: 'kcal', amount: 200, quick: { name: '', kcal: 200, protein: null, carbs: null, fat: null }, mealId: added.id });
+  const refused = await call('DELETE', `/api/meals/${added.id}`);
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.error, /Kwark heeft 1 gelogde item/);
+
+  await call('DELETE', `/api/diary/entries/${entry.id}`);
+  const meals = (await call('DELETE', `/api/meals/${added.id}`)).body.meals;
+  assert.deepEqual(meals.map((m: any) => m.name), ['Ontbijt', 'Lunch', 'Avondeten', 'Tussendoortjes']);
+  const { profile } = (await call('GET', '/api/profile')).body;
+  assert.deepEqual(profile.mealShares, [{ mealId: 1, pct: 33 }, { mealId: 3, pct: 67 }], 'scaled back to 100 %');
+  assert.deepEqual(profile.reminders.meals, [{ mealId: 1, time: '08:00' }]);
+  assert.equal((await call('DELETE', `/api/meals/${added.id}`)).status, 404);
+
+  // The last meal that is shown stays.
+  for (const id of [2, 3, 4]) await call('PUT', `/api/meals/${id}`, { name: 'x', hidden: true });
+  const last = await call('DELETE', '/api/meals/1');
+  assert.equal(last.status, 400);
+  assert.match(last.body.error, /minstens één maaltijd/);
+  assert.equal((await call('DELETE', '/api/meals/2')).status, 200, 'a hidden meal without items can go');
+});
+
 test('own products: create with servings, validation, edit in place, delete keeps logged values', async () => {
   const bad = await call('POST', '/api/products', { nameEn: '', nameNl: '', per100: per100(100, 1, 1, 1) });
   assert.equal(bad.status, 400, 'a name is required');
