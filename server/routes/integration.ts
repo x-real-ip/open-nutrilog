@@ -1,21 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { all } from '../db.ts';
-import { langOf, pick } from '../i18n.ts';
-import { applyBodyWeight, syncProfile } from '../services/bodyWeight.ts';
 import { currentMaintenance, daySummaries, missingFields, setWorkoutSource } from '../services/dayTargets.ts';
 import { addDays, daySchema, daysBetween, today } from '../services/days.ts';
 import { getProfile, timeZoneOf } from '../services/profile.ts';
-import {
-  goalClash,
-  importStrengthWeightsOnce,
-  linked,
-  linkStatus,
-  outboxSize,
-  strengthProfile,
-  strengthWorkouts,
-  workoutsByDay,
-} from '../services/strength.ts';
+import { linked, linkStatus, outboxSize, strengthWorkouts, workoutsByDay } from '../services/strength.ts';
 import { proteinPerKg } from '../services/targets.ts';
 
 const range = z
@@ -27,7 +16,8 @@ setWorkoutSource(async (from, to) => (linked() ? workoutsByDay(from, to) : new M
 
 /**
  * The versioned API for Open Strength (/api/integration/v1/*): a bearer token only, checked in authHook (404 when no
- * token is configured). Plus /api/linked/strength, which the PWA calls after the page has rendered.
+ * token is configured). Read only: data goes one way, from here to Open Strength. Plus /api/linked/strength, which the
+ * PWA calls after the page has rendered.
  */
 export async function integrationRoutes(app: FastifyInstance) {
   // Intake and target per day, in this app's time zone.
@@ -75,34 +65,13 @@ export async function integrationRoutes(app: FastifyInstance) {
     return all('SELECT measured_on AS "date", weight_kg AS "weightKg" FROM body_weights WHERE measured_on BETWEEN $1 AND $2 ORDER BY measured_on', [from, to]);
   });
 
-  app.put('/api/integration/v1/body-weights/:date', async (req) => {
-    const { date } = z.object({ date: daySchema }).parse(req.params);
-    const { weightKg } = z.object({ weightKg: z.number().min(30).max(300) }).parse(req.body);
-    await applyBodyWeight(date, weightKg);
-    return { ok: true };
-  });
-
-  app.delete('/api/integration/v1/body-weights/:date', async (req) => {
-    const { date } = z.object({ date: daySchema }).parse(req.params);
-    await applyBodyWeight(date, null);
-    return { ok: true };
-  });
-
-  // For the PWA: the link's status, today's workouts, Open Strength's profile and goal. Loaded after the page.
+  // For the PWA: the link's status and today's workouts. Loaded after the page.
   app.get('/api/linked/strength', async () => {
-    const p = await getProfile();
-    const lang = langOf(p);
-    const status = await linkStatus();
-    const now = today(timeZoneOf(p));
-    if (status === 'ok' && (await importStrengthWeightsOnce(now)) > 0) await syncProfile();
-    const profile = status === 'ok' ? await strengthProfile() : null;
-    const workouts = status === 'ok' ? await strengthWorkouts(now, now) : [];
-    const clash = p && profile ? goalClash(profile.goal, p.phase, p.ratePctPerWeek) : null;
+    const now = today(timeZoneOf(await getProfile()));
+    const status = await linkStatus(now);
     return {
       status,
-      profile,
-      todayWorkouts: workouts,
-      clash: clash ? pick(clash, lang) : null,
+      todayWorkouts: status === 'ok' ? await strengthWorkouts(now, now) : [],
       pendingWeights: status === 'off' ? 0 : await outboxSize(),
     };
   });
