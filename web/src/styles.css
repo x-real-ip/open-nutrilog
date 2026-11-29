@@ -1028,6 +1028,40 @@ details.why summary::-webkit-details-marker {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--plate-yellow) 28%, transparent);
 }
 
+/* Over the day's target: the number, a bar that runs on in red and a plain line say so; the day's tint stays. */
+.kcal-bar {
+  display: flex;
+  height: 8px;
+  margin: 10px 0 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--deck-3);
+}
+
+.kcal-bar .fill {
+  background: var(--plate-green);
+  transition: width 0.3s ease;
+}
+
+.kcal-bar .past {
+  background: var(--plate-red);
+  transition: width 0.3s ease;
+}
+
+.day-total.over .value {
+  color: var(--plate-red);
+}
+
+.day-total .over-note,
+.meal-over {
+  color: var(--plate-red);
+}
+
+.day-total .spread.small {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
 /* The day's target next to what was eaten: there, but quiet. */
 .day-total .of-goal {
   font-size: 0.55em;
