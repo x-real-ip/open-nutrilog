@@ -17,6 +17,22 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// The cache would otherwise grow with every search and every release: keep the newest entries of each kind.
+const LIMITS = { '/api/': 300, '/assets/': 80 };
+let stores = 0;
+
+async function store(key, res) {
+  const c = await caches.open(VERSION);
+  await c.put(key, res);
+  // Trimming reads every key, so not after every response.
+  if (++stores % 25 !== 0) return;
+  for (const [p, max] of Object.entries(LIMITS)) {
+    const keys = (await c.keys()).filter((k) => new URL(k.url).pathname.startsWith(p));
+    // Keys come oldest first; a key stored again moves to the end.
+    for (const k of keys.slice(0, Math.max(0, keys.length - max))) await c.delete(k);
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
@@ -32,7 +48,7 @@ self.addEventListener('fetch', (event) => {
         .then((res) => {
           if (res.ok) {
             const copy = res.clone();
-            caches.open(VERSION).then((c) => c.put(req, copy));
+            event.waitUntil(store(req, copy));
           }
           return res;
         })
@@ -48,8 +64,10 @@ self.addEventListener('fetch', (event) => {
         (hit) =>
           hit ||
           fetch(req).then((res) => {
-            const copy = res.clone();
-            caches.open(VERSION).then((c) => c.put(req, copy));
+            if (res.ok) {
+              const copy = res.clone();
+              event.waitUntil(store(req, copy));
+            }
             return res;
           }),
       ),
@@ -57,14 +75,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navigations: network first, fall back to the cached shell (SPA routes).
+  // Navigations: network first, fall back to the cached shell (SPA routes). Only a good page is kept as the shell; while
+  // the server is briefly away (a new release rolling out answers 502/503 for a moment) the kept one opens instead.
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(VERSION).then((c) => c.put('/', copy));
-          return res;
+          if (res.ok) {
+            const copy = res.clone();
+            event.waitUntil(caches.open(VERSION).then((c) => c.put('/', copy)));
+            return res;
+          }
+          return res.status >= 500 ? caches.match('/').then((hit) => hit || res) : res;
         })
         .catch(() => caches.match('/')),
     );

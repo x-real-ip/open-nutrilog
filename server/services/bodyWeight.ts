@@ -7,12 +7,12 @@ import { z } from 'zod';
 import type { BodyWeightEntry, Profile } from '../../shared/types.ts';
 import { all, getPool, nowIso, one, run, type Queryable } from '../db.ts';
 import { UserError } from '../i18n.ts';
-import { DAY_PATTERN, today } from './days.ts';
+import { daySchema, today } from './days.ts';
 import { getProfile, saveProfile, timeZoneOf } from './profile.ts';
 import { sendWeight } from './strength.ts';
 
 export const weighInSchema = z
-  .object({ weightKg: z.number().min(30).max(300), date: z.string().regex(DAY_PATTERN).optional() })
+  .object({ weightKg: z.number().min(30).max(300), date: daySchema.optional() })
   .strict();
 
 export async function listBodyWeights(db: Queryable = getPool()): Promise<BodyWeightEntry[]> {
@@ -38,7 +38,9 @@ export async function syncProfile(): Promise<void> {
 
 export async function logBodyWeight(raw: unknown): Promise<BodyWeightEntry[]> {
   const { weightKg, date } = weighInSchema.parse(raw);
-  const day = date ?? today(timeZoneOf(await getProfile()));
+  const now = today(timeZoneOf(await getProfile()));
+  if (date && date > now) throw new UserError(400, 'A weigh-in can’t be in the future.', 'Een weging kan niet in de toekomst liggen.');
+  const day = date ?? now;
   await recordBodyWeight(weightKg, day);
   await syncProfile();
   await sendWeight(day, Math.round(weightKg * 10) / 10);
@@ -71,7 +73,7 @@ export async function applyBodyWeight(day: string, weightKg: number | null): Pro
 
 export const importSchema = z
   .object({
-    entries: z.array(z.object({ date: z.string().regex(DAY_PATTERN), weightKg: z.number().min(30).max(300) }).strict()).min(1).max(10_000),
+    entries: z.array(z.object({ date: daySchema, weightKg: z.number().min(30).max(300) }).strict()).min(1).max(10_000),
     /** Replace days that already have a weigh-in; else those are kept. */
     overwrite: z.boolean().default(false),
   })

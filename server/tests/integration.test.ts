@@ -170,16 +170,28 @@ test('weigh-ins go to Open Strength (an outbox while it is down); its weigh-ins 
   const entries = (await call('POST', '/api/body-weights', { weightKg: 79.2, date: '2026-11-21' })).body.entries;
   await call('DELETE', `/api/body-weights/${entries[0].id}`);
   strengthDown = false;
+  // Back up, but older changes still wait: a new one waits behind them, so the order stays right.
+  clearStrengthCache();
   received.length = 0;
-  assert.equal(await flushOutbox(), 2);
-  assert.deepEqual(received.map((r) => `${r.method} ${r.url}`), ['PUT /api/integration/v1/body-weights/2026-11-21', 'DELETE /api/integration/v1/body-weights/2026-11-20']);
+  await call('POST', '/api/body-weights', { weightKg: 79.4, date: '2026-11-20' });
+  assert.equal(received.length, 0, 'queued, not sent past the waiting ones');
+  assert.equal(await flushOutbox(), 3);
+  assert.deepEqual(received.map((r) => `${r.method} ${r.url}`), [
+    'PUT /api/integration/v1/body-weights/2026-11-21',
+    'DELETE /api/integration/v1/body-weights/2026-11-20',
+    'PUT /api/integration/v1/body-weights/2026-11-20',
+  ]);
+  // With an empty outbox it goes straight there again.
+  received.length = 0;
+  await call('POST', '/api/body-weights', { weightKg: 79.3, date: '2026-11-21' });
+  assert.deepEqual(received.map((r) => `${r.method} ${r.url}`), ['PUT /api/integration/v1/body-weights/2026-11-21']);
 
   // From Open Strength: stored, profile follows, nothing sent back.
   received.length = 0;
   await call('PUT', '/api/integration/v1/body-weights/2026-11-22', { weightKg: 78.9 }, bearer);
   assert.equal((await call('GET', '/api/profile')).body.profile.weightKg, 78.9);
   await call('DELETE', '/api/integration/v1/body-weights/2026-11-22', undefined, bearer);
-  assert.equal((await call('GET', '/api/profile')).body.profile.weightKg, 79.2);
+  assert.equal((await call('GET', '/api/profile')).body.profile.weightKg, 79.3);
   assert.ok(!received.some((r) => r.url.includes('body-weights')));
 });
 

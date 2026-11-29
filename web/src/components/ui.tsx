@@ -203,18 +203,23 @@ export function ToastHost() {
   ) : null;
 }
 
-/** Minimal data hook: load on mount, expose reload. */
+/**
+ * Minimal data hook: load on mount and when `deps` change, expose reload. Only the latest load counts: flipping
+ * quickly through days never shows an older day's answer that came in late.
+ */
 export function useLoad<T>(loader: () => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const latest = useRef(0);
   const reload = () => {
+    const n = ++latest.current;
     setLoading(true);
     setError(null);
     return loader()
-      .then((d) => setData(d))
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false));
+      .then((d) => n === latest.current && setData(d))
+      .catch((e: Error) => n === latest.current && setError(e.message))
+      .finally(() => n === latest.current && setLoading(false));
   };
   useEffect(() => {
     void reload();

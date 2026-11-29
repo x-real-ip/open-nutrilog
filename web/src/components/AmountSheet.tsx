@@ -81,6 +81,14 @@ export function AmountSheet({
       : 0;
   const nutrients = product ? scale(product.per100, quantity) : entry ? scale(entry.nutrients, entry.quantity ? (quantity / entry.quantity) * 100 : 0) : null;
 
+  // Switching to grams keeps the amount (1 slice of 35 g becomes 35 g); switching to a serving starts at one.
+  const pickUnit = (next: Choice) => {
+    if (next.unit === 'serving') {
+      if (choice.unit !== 'serving' || choice.label !== next.label) setText('1');
+    } else if (choice.unit === 'serving' && quantity > 0) setText(num(Math.round(quantity), 0));
+    setChoice(next);
+  };
+
   const save = async () => {
     if (!valid) return;
     const input: EntryInput = { day, mealId: meal, productId: product?.id ?? entry?.productId ?? null, amount: amount!, unit, servingLabel };
@@ -168,14 +176,14 @@ export function AmountSheet({
           </div>
           {product ? (
             <div className="chips">
-              <button aria-pressed={choice.unit !== 'serving'} onClick={() => setChoice({ unit: product.unit })}>
+              <button aria-pressed={choice.unit !== 'serving'} onClick={() => pickUnit({ unit: product.unit })}>
                 {product.unit}
               </button>
               {product.servings.map((s) => (
                 <button
                   key={s.label}
                   aria-pressed={choice.unit === 'serving' && choice.label === s.label}
-                  onClick={() => setChoice({ unit: 'serving', label: s.label })}
+                  onClick={() => pickUnit({ unit: 'serving', label: s.label })}
                 >
                   {s.label}
                 </button>

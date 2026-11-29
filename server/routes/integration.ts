@@ -4,7 +4,7 @@ import { all } from '../db.ts';
 import { langOf, pick } from '../i18n.ts';
 import { applyBodyWeight, syncProfile } from '../services/bodyWeight.ts';
 import { currentMaintenance, daySummaries, missingFields, setWorkoutSource } from '../services/dayTargets.ts';
-import { addDays, DAY_PATTERN, daysBetween, today } from '../services/days.ts';
+import { addDays, daySchema, daysBetween, today } from '../services/days.ts';
 import { getProfile, timeZoneOf } from '../services/profile.ts';
 import {
   goalClash,
@@ -19,7 +19,7 @@ import {
 import { proteinPerKg } from '../services/targets.ts';
 
 const range = z
-  .object({ from: z.string().regex(DAY_PATTERN), to: z.string().regex(DAY_PATTERN) })
+  .object({ from: daySchema, to: daySchema })
   .refine((r) => r.from <= r.to && daysBetween(r.from, r.to) <= 366, 'at most a year, from before to');
 
 // Workouts from Open Strength make training days (when linked; otherwise no workouts, never an error).
@@ -76,14 +76,14 @@ export async function integrationRoutes(app: FastifyInstance) {
   });
 
   app.put('/api/integration/v1/body-weights/:date', async (req) => {
-    const { date } = z.object({ date: z.string().regex(DAY_PATTERN) }).parse(req.params);
+    const { date } = z.object({ date: daySchema }).parse(req.params);
     const { weightKg } = z.object({ weightKg: z.number().min(30).max(300) }).parse(req.body);
     await applyBodyWeight(date, weightKg);
     return { ok: true };
   });
 
   app.delete('/api/integration/v1/body-weights/:date', async (req) => {
-    const { date } = z.object({ date: z.string().regex(DAY_PATTERN) }).parse(req.params);
+    const { date } = z.object({ date: daySchema }).parse(req.params);
     await applyBodyWeight(date, null);
     return { ok: true };
   });

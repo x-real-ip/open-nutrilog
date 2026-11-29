@@ -7,11 +7,11 @@ import type { DiaryDay, DiaryEntry, EntryInput } from '../../shared/types.ts';
 import { quantityOf, scale, sumNutrients, type Nutrients } from '../../shared/nutrition.ts';
 import { all, one, run, tx, type Queryable, getPool } from '../db.ts';
 import { encode, loc, pick, UserError, type Lang } from '../i18n.ts';
-import { DAY_PATTERN } from './days.ts';
+import { daySchema } from './days.ts';
 import { listMeals } from './meals.ts';
 import { getProduct, nutrientsOf } from './products.ts';
 
-const day = z.string().regex(DAY_PATTERN);
+const day = daySchema;
 const macro = z.number().min(0).max(1000).nullable().default(null);
 
 export const entryInputSchema = z
