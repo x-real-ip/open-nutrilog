@@ -22,6 +22,7 @@ export const KCAL_PER_KG = 7700;
 export const FAT_MIN_SHARE = 0.25;
 /** The adaptive maintenance estimate moves at most this much per week. */
 export const MAX_TDEE_STEP = 150;
+/** How far the trend weight moves towards a weigh-in per day since the one before (0.1: 10 % a day). */
 export const EWMA_ALPHA = 0.1;
 /** Most extra energy a higher day can get. */
 export const MAX_SHIFT_KCAL = 600;
@@ -432,14 +433,24 @@ export interface AdaptiveResult {
 
 export const ADAPTIVE_MIN = { spanDays: 14, loggedDays: 10, weighIns: 8 };
 
-/** Exponentially weighted moving average, one step per weigh-in: smooths out water and food in the gut. */
-export function ewma(values: number[], alpha = EWMA_ALPHA): number[] {
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+
+/**
+ * Trend weight: an exponentially weighted moving average that smooths out water and food in the gut. It moves by
+ * day, not by weigh-in: after d days without weighing it moves 1 − (1 − α)^d of the way to the new weigh-in. Weighing
+ * daily gives the usual α 0.1 per weigh-in; weighing weekly doesn't make the trend lag weeks behind, and after a
+ * long gap the trend starts again close to the new weight. Weigh-ins must be sorted by date.
+ */
+export function ewma(weights: WeighIn[], alpha = EWMA_ALPHA): number[] {
   const out: number[] = [];
-  for (const v of values) out.push(out.length ? out[out.length - 1] + alpha * (v - out[out.length - 1]) : v);
+  weights.forEach((w, i) => {
+    if (i === 0) return out.push(w.kg);
+    const days = Math.max(1, daysBetween(weights[i - 1].date, w.date));
+    const prev = out[i - 1];
+    out.push(prev + (1 - (1 - alpha) ** days) * (w.kg - prev));
+  });
   return out;
 }
-
-const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
 /**
  * Maintenance from your own data: average intake minus the energy in the change of your trend weight. Needs at
@@ -472,7 +483,7 @@ export function adaptiveTdee(input: { days: DayIntake[]; weights: WeighIn[]; for
     };
   }
 
-  const trend = ewma(weights.map((w) => w.kg));
+  const trend = ewma(weights);
   const change = trend[trend.length - 1] - trend[0];
   const avgIntake = logged.reduce((a, d) => a + d.kcal!, 0) / logged.length;
   const avgWorkout = logged.reduce((a, d) => a + d.workoutKcal, 0) / logged.length;

@@ -235,8 +235,18 @@ test('weekly average: over or under so far is spread over the days left, at most
   assert.equal(dailyTarget(man, { ...cut, ratePctPerWeek: 1 }, { carry: { balance: 900, daysLeft: 3, perDay: -300, capped: false } }).kcal, 1730);
 });
 
-test('EWMA: alpha 0.1 per weigh-in', () => {
-  assert.deepEqual(ewma([80, 81, 79]).map((v) => Math.round(v * 1000) / 1000), [80, 80.1, 79.99]);
+test('EWMA: alpha 0.1 a day, so weighing weekly or after a gap does not lag behind', () => {
+  const r3 = (xs: number[]) => xs.map((v) => Math.round(v * 1000) / 1000);
+  // Daily: the usual 10 % per weigh-in.
+  assert.deepEqual(r3(ewma([{ date: '2026-11-01', kg: 80 }, { date: '2026-11-02', kg: 81 }, { date: '2026-11-03', kg: 79 }])), [80, 80.1, 79.99]);
+  // A week apart: 1 − 0.9^7 ≈ 52 % of the way.
+  assert.deepEqual(r3(ewma([{ date: '2026-11-01', kg: 80 }, { date: '2026-11-08', kg: 78 }])), [80, 78.957]);
+  // Weekly weigh-ins of a steady loss: the trend stays within a weigh-in of the latest, not weeks behind.
+  const weekly = Array.from({ length: 26 }, (_, i) => ({ date: new Date(Date.UTC(2026, 0, 1 + 7 * i)).toISOString().slice(0, 10), kg: 90 - 0.25 * i }));
+  const t = ewma(weekly);
+  assert.ok(t[t.length - 1] - weekly[weekly.length - 1].kg < 0.25, `${t[t.length - 1]}`);
+  // After a year without weighing, the trend starts again at the new weight.
+  assert.equal(Math.round(ewma([{ date: '2025-06-01', kg: 90 }, { date: '2026-06-01', kg: 84 }])[1] * 1000) / 1000, 84);
 });
 
 test('adaptive TDEE: not before 14 days, 10 logged days and 8 weigh-ins', () => {

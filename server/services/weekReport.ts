@@ -27,7 +27,7 @@ export async function weekReport(day: string | undefined, lang: Lang): Promise<W
   const withTarget = complete.filter((d) => d.baseTargetKcal !== null);
   const withProtein = complete.filter((d) => d.targetProteinG !== null);
 
-  const trend = ewma(weights.map((w) => w.kg));
+  const trend = ewma(weights);
   const trendOn = (d: string) => {
     for (let i = weights.length - 1; i >= 0; i--) if (weights[i].date <= d) return Math.round(trend[i] * 100) / 100;
     return null;
