@@ -112,7 +112,7 @@ export const api = {
   progress: (days = 56) => request<ProgressResponse>('GET', `/api/progress?days=${days}`),
   fasting: () => request<FastingState>('GET', '/api/fasting'),
   startFast: (goalHours: number, startedAt?: string) => request<FastingState>('POST', '/api/fasting/start', { goalHours, startedAt }),
-  changeFast: (change: { goalHours?: number; startedAt?: string }) => request<FastingState>('PUT', '/api/fasting/current', change),
+  changeFast: (change: { goalHours?: number; startedAt?: string; plannedEndAt?: string | null }) => request<FastingState>('PUT', '/api/fasting/current', change),
   endFast: (endedAt?: string) => request<FastingState>('POST', '/api/fasting/end', { endedAt }),
   deleteFast: (id: number) => request<FastingState>('DELETE', `/api/fasting/${id}`),
   weekReport: (day?: string) => request<WeekReport>('GET', `/api/week-report${day ? `?day=${day}` : ''}`),

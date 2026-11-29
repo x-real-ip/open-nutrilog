@@ -309,6 +309,8 @@ export interface Fast {
   id: number;
   startedAt: string;
   endedAt: string | null;
+  /** A running fast's planned end: it ends by itself at that time. */
+  plannedEndAt: string | null;
   goalHours: number;
   /** Hours so far (running) or in total (ended). */
   hours: number;
