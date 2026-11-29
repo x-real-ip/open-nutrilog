@@ -156,6 +156,7 @@ export function LineChart({
   unit = '',
   height = 170,
   points,
+  xs,
 }: {
   title: string;
   sub?: string;
@@ -164,6 +165,11 @@ export function LineChart({
   height?: number;
   /** Raw measurements around the line (e.g. weigh-ins around the trend), as faint dots. */
   points?: number[];
+  /**
+   * Where each point lies in time (e.g. ms since 1970), so gaps between measurements show as gaps. Without it the
+   * points are spread evenly.
+   */
+  xs?: number[];
 }) {
   const [active, setActive] = useState<number | null>(null);
   const left = 38;
@@ -181,12 +187,15 @@ export function LineChart({
   const pad = Math.max(stepSize / 2, span * 0.15);
   const min = Math.max(0, Math.floor((rawMin - pad) / stepSize) * stepSize);
   const max = Math.ceil((rawMax + pad) / stepSize) * stepSize;
-  const x = (i: number) => left + (data.length === 1 ? plotW / 2 : (i / (data.length - 1)) * plotW);
+  const timed = xs && xs.length === data.length && data.length > 1 && xs[xs.length - 1] > xs[0];
+  const x = (i: number) =>
+    left + (data.length === 1 ? plotW / 2 : timed ? ((xs![i] - xs![0]) / (xs![xs!.length - 1] - xs![0])) * plotW : (i / (data.length - 1)) * plotW);
   const y = (v: number) => top + plotH - ((v - min) / Math.max(1, max - min)) * plotH;
   const path = data.map((d, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(d.value).toFixed(1)}`).join(' ');
   const shown = active ?? data.length - 1;
   const cur = data[shown];
-  const slot = plotW / Math.max(1, data.length);
+  // The tap area of a point reaches halfway to its neighbours.
+  const edge = (i: number) => (i <= 0 ? left : i >= data.length ? W - right : (x(i - 1) + x(i)) / 2);
 
   return (
     <ChartFrame
@@ -232,9 +241,9 @@ export function LineChart({
         {data.map((_, i) => (
           <rect
             key={i}
-            x={x(i) - slot / 2}
+            x={edge(i)}
             y={0}
-            width={slot}
+            width={Math.max(0, edge(i + 1) - edge(i))}
             height={height}
             fill="transparent"
             onMouseEnter={() => setActive(i)}

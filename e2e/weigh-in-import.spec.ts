@@ -45,7 +45,17 @@ for (const lang of ['en', 'nl'] as const) {
       [b, 83.1],
       [c, 81.9],
     ]);
-    await expect(page.getByRole('region', { name: T('Body weight', 'Lichaamsgewicht') })).toContainText(T('81.9 kg', '81,9 kg'));
+    const weight = page.getByRole('region', { name: T('Body weight', 'Lichaamsgewicht') });
+    await expect(weight).toContainText(T('81.9 kg', '81,9 kg'));
+    await expect(weight.getByRole('img', { name: T('Weight', 'Gewicht'), exact: true })).toBeVisible();
+
+    // An older weigh-in: the chart opens on the shortest period with weigh-ins, and "All" reaches it, dated with its year.
+    const old = addDays(today, -500);
+    await request.post('/api/body-weights/import', { data: { entries: [{ date: old, weightKg: 90 }] } });
+    await page.reload();
+    await expect(weight.getByRole('button', { name: T('3 months', '3 maanden') })).toHaveAttribute('aria-pressed', 'true');
+    await weight.getByRole('button', { name: T('All', 'Alles'), exact: true }).click();
+    await expect(weight).toContainText(new RegExp(`${T('from', 'sinds')} \\d+ \\S+ ${old.slice(0, 4)}`));
     expect(errors).toEqual([]);
   });
 }

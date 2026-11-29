@@ -39,6 +39,11 @@ export function shortDate(day: string): string {
   return new Date(`${day.slice(0, 10)}T12:00:00Z`).toLocaleDateString(locale(), { day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
 
+/** YYYY-MM-DD with the year: "27 Nov 2026" / "27 nov 2026". */
+export function dateWithYear(day: string): string {
+  return new Date(`${day.slice(0, 10)}T12:00:00Z`).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
 /** YYYY-MM-DD as "Friday 27 November". */
 export function longDate(day: string): string {
   return new Date(`${day}T12:00:00Z`).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
