@@ -209,6 +209,7 @@ export function AddFoodSheet({
   useEffect(() => {
     const q = query.trim();
     setOnline('idle');
+    setError(null);
     if (!q) {
       setResults(null);
       return;

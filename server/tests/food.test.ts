@@ -153,6 +153,11 @@ test('diary: PUT is idempotent, edits move between meals and days, delete is ide
   assert.equal((await call('PUT', `/api/diary/entries/${crypto.randomUUID()}`, { day: DAY, mealId: 1, productId: cheese.id, amount: 1, unit: 'serving', servingLabel: 'x' })).status, 400);
   assert.equal((await call('PUT', `/api/diary/entries/${crypto.randomUUID()}`, { day: '27-11-2026', mealId: 1, productId: cheese.id, amount: 1, unit: 'g' })).status, 400);
   assert.equal((await call('GET', '/api/diary/yesterday')).status, 400);
+  // A day that doesn't exist is a clear 400, not a database error.
+  assert.equal((await call('GET', '/api/diary/2026-02-30')).status, 400);
+  assert.equal((await call('GET', '/api/targets/2026-13-01')).status, 400);
+  assert.equal((await call('PUT', `/api/diary/entries/${crypto.randomUUID()}`, { day: '2026-02-29', mealId: 1, productId: cheese.id, amount: 1, unit: 'g' })).status, 400, '2026 is no leap year');
+  assert.equal((await call('POST', '/api/diary/copy', { from: DAY, days: ['2026-04-31'] })).status, 400);
 });
 
 test('copy: a meal to another meal, a whole day to another day', async () => {

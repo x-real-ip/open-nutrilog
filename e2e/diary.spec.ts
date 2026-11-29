@@ -63,6 +63,7 @@ for (const lang of ['en', 'nl'] as const) {
     await sheet.getByLabel(T('Search foods', 'Zoek een product')).fill(T('test br', 'testbr'));
     await sheet.getByRole('button', { name: new RegExp(bread) }).click();
     await sheet.getByRole('button', { name: 'g', exact: true }).click();
+    await expect(sheet.getByLabel(T('Amount', 'Hoeveelheid')), 'one slice in grams').toHaveValue('35');
     await sheet.getByLabel(T('Amount', 'Hoeveelheid')).fill('100');
     await sheet.getByRole('button', { name: T('Add', 'Toevoegen'), exact: true }).click();
     await expect(total).toContainText('408 kcal');

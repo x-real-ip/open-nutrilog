@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { AdaptiveView, DayMark, DayTarget, Profile, ProgressResponse, TargetResponse } from '../../shared/types.ts';
 import { all, getPool, one, run, type Queryable } from '../db.ts';
 import { langOf, pick, type Lang } from '../i18n.ts';
-import { addDays, DAY_PATTERN, daysBetween, today } from './days.ts';
+import { addDays, daySchema, daysBetween, today } from './days.ts';
 import { getProfile, timeZoneOf } from './profile.ts';
 import { listMeals } from './meals.ts';
 import { adaptiveTdee, bmr, carryOver, dailyTarget, ewma, mealTargets, workoutEnergy, type Carry, type CarryDay, type AdaptiveResult, type Body, type Target, type TargetSettings, type Workout } from './targets.ts';
@@ -54,7 +54,7 @@ export async function getMarks(from: string, to: string, db: Queryable = getPool
 }
 
 export async function setMark(day: string, raw: unknown): Promise<DayMark> {
-  z.string().regex(DAY_PATTERN).parse(day);
+  daySchema.parse(day);
   const input = markSchema.parse(raw);
   const current = (await getMarks(day, day)).get(day) ?? { training: null, incomplete: false };
   const next: DayMark = { training: input.training === undefined ? current.training : input.training, incomplete: input.incomplete ?? current.incomplete };
@@ -177,7 +177,6 @@ function targetView(t: Target, workout: Workout | null, lang: Lang): DayTarget {
 
 // ---------- Targets ----------
 
-/** The target for one day, with how it was built. Without sex, age, height and weight there is no target yet. */
 /**
  * The weekly average for a day: the days of its week before it (or before today, for a day still to come) with
  * their own targets and what was eaten. Only gathers; carryOver() works it out.
@@ -200,8 +199,9 @@ const eatenOf = (intake: Awaited<ReturnType<typeof intakeByDay>>, marks: Map<str
   return i?.n && !marks.get(d)?.incomplete ? i.kcal : null;
 };
 
+/** The target for one day, with how it was built. Without sex, age, height and weight there is no target yet. */
 export async function targetFor(day: string, changes: Partial<Pick<Profile, 'phase' | 'ratePctPerWeek'>> = {}): Promise<TargetResponse> {
-  z.string().regex(DAY_PATTERN).parse(day);
+  daySchema.parse(day);
   const saved = await getProfile();
   // `changes` shows what a different phase would give (the coach's suggestion), without saving anything.
   const p = saved ? { ...saved, ...changes } : null;
@@ -292,8 +292,10 @@ export async function daySummaries(from: string, to: string): Promise<{ days: Da
   const byWeek = new Map(history.map((h) => [h.week_start, h]));
 
   // First every day's own target, then the weekly average on top (it needs the days before).
+  // As in targetFor: a week before this one has its own stored maintenance (the formula without one); this week and
+  // the weeks to come use this week's.
   const baseFor = (d: string) => {
-    const h = byWeek.get(weekStart(d)) ?? byWeek.get(weekStart(now));
+    const h = weekStart(d) < weekStart(now) ? byWeek.get(weekStart(d)) : byWeek.get(weekStart(now));
     return h?.adaptive_kcal != null ? { kcal: h.base_kcal, source: 'adaptive' as const } : null;
   };
   const own = new Map<string, Target>();

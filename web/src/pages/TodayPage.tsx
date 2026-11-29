@@ -74,32 +74,31 @@ function TrainingLine({ target, day, onChange }: { target: TargetResponse; day: 
   return (
     <div className="spread training-line">
       <span>
-        {target.target?.isTrainingDay ? (
-          <span className="tag training">
-            {linked
-              ? t(`Training day: workout of ${w!.minutes} min`, `Trainingsdag: training van ${w!.minutes} min`)
-              : t('Training day', 'Trainingsdag')}
-          </span>
-        ) : (
-          <span className="tag">{t('Rest day', 'Rustdag')}</span>
-        )}
+        {target.target?.isTrainingDay ? <span className="tag training">{t('Training day', 'Trainingsdag')}</span> : <span className="tag">{t('Rest day', 'Rustdag')}</span>}
       </span>
-      {!linked && (
-        <button className="btn small-btn" aria-pressed={marked} onClick={() => void toggle()}>
-          {marked ? t('Not training today', 'Vandaag geen training') : t('Training today', 'Vandaag training')}
-        </button>
-      )}
+      <button className="btn small-btn" aria-pressed={marked} onClick={() => void toggle()}>
+        {marked ? t('Not training today', 'Vandaag geen training') : t('Training today', 'Vandaag training')}
+      </button>
     </div>
   );
 }
 
 export default function TodayPage() {
   const info = useInfo();
-  const { data, error, loading, reload, setData } = useLoad(() => Promise.all([api.profile(), api.day(info.today), api.target(info.today)]));
+  // Follows the day: an installed app can stay open past midnight.
+  const { data, error, loading, reload, setData } = useLoad(() => Promise.all([api.profile(), api.day(info.today), api.target(info.today)]), [info.today]);
   const [, setTick] = useState(0);
-  useEffect(() => onQueueChange(() => setTick((n) => n + 1)), []);
+  // Queued entries show right away; once sent, reload so they come from the server.
+  useEffect(
+    () =>
+      onQueueChange(() => {
+        setTick((n) => n + 1);
+        void reload();
+      }),
+    [info.today],
+  );
   // Last week at a glance; loaded separately, so the page never waits for it.
-  const week = useLoad(() => api.weekReport());
+  const week = useLoad(() => api.weekReport(), [info.today]);
 
   if (loading && !data) return <Loading />;
   if (error && !data) return <ErrorState message={error} onRetry={reload} />;

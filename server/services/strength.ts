@@ -11,7 +11,7 @@
 import { config } from '../config.ts';
 import { all, getSetting, one, run } from '../db.ts';
 import { loc, type Localized } from '../i18n.ts';
-import { DAY_PATTERN } from './days.ts';
+import { isDay } from './days.ts';
 import type { Phase } from './targets.ts';
 import type { Workout } from './targets.ts';
 
@@ -68,6 +68,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   });
   if (!res.ok) throw new Error(`Open Strength answered ${res.status}`);
   lastStatus = 'ok';
+  failedAt = 0;
   return (await res.json()) as T;
 }
 
@@ -142,17 +143,25 @@ export function goalClash(goal: StrengthProfile['goal'] | undefined, phase: Phas
 /** Sends a weigh-in (or its removal) to Open Strength; queues it when that fails. Never throws. */
 export async function sendWeight(day: string, weightKg: number | null): Promise<void> {
   if (!linked()) return;
+  const queue = async (error: string): Promise<void> => {
+    await run('INSERT INTO integration_outbox (kind, day, weight_kg, last_error) VALUES ($1, $2, $3, $4)', [
+      weightKg === null ? 'weight_delete' : 'weight_put',
+      day,
+      weightKg,
+      error.slice(0, 200),
+    ]).catch(() => {});
+  };
+  // Behind older changes that still wait, so the order stays right; and while Open Strength was just unreachable,
+  // so an import of many weigh-ins doesn't wait for a timeout on each one.
+  if (Date.now() - failedAt < RETRY_AFTER_MS) return queue('Open Strength was not reachable');
+  if (await one('SELECT 1 FROM integration_outbox LIMIT 1').catch(() => null)) return queue('Waiting behind earlier changes');
   try {
     if (weightKg === null) await call('DELETE', `/body-weights/${day}`);
     else await call('PUT', `/body-weights/${day}`, { weightKg });
   } catch (err) {
     lastStatus = 'unreachable';
-    await run('INSERT INTO integration_outbox (kind, day, weight_kg, last_error) VALUES ($1, $2, $3, $4)', [
-      weightKg === null ? 'weight_delete' : 'weight_put',
-      day,
-      weightKg,
-      (err as Error).message.slice(0, 200),
-    ]).catch(() => {});
+    failedAt = Date.now();
+    await queue((err as Error).message);
   }
 }
 
@@ -195,7 +204,7 @@ export async function importStrengthWeightsOnce(today: string): Promise<number> 
   }
   let added = 0;
   for (const w of list) {
-    if (!DAY_PATTERN.test(w.date) || !(w.weightKg >= 30 && w.weightKg <= 300)) continue;
+    if (!isDay(w.date) || !(w.weightKg >= 30 && w.weightKg <= 300)) continue;
     added += await run(
       'INSERT INTO body_weights (measured_on, weight_kg, created_at) VALUES ($1, $2, now()) ON CONFLICT (measured_on) DO NOTHING',
       [w.date, Math.round(w.weightKg * 10) / 10],

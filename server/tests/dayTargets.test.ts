@@ -134,6 +134,8 @@ test('body weight: the latest weigh-in is the profile weight; editing the profil
   entries = (await call('DELETE', `/api/body-weights/${entries[1].id}`)).body.entries;
   assert.equal((await call('GET', '/api/profile')).body.profile.weightKg, 79);
   assert.equal((await call('POST', '/api/body-weights', { weightKg: 10 })).status, 400);
+  assert.equal((await call('POST', '/api/body-weights', { weightKg: 80, date: addDays(today, 1) })).status, 400, 'not in the future');
+  assert.equal((await call('POST', '/api/body-weights', { weightKg: 80, date: '2026-02-30' })).status, 400);
 });
 
 test('importing weigh-ins: added, days that have one kept unless overwriting, the future refused, the profile follows', async () => {

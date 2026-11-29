@@ -8,7 +8,7 @@ import { t } from '../i18n.ts';
 /** "How your target is built": today's target step by step, from the same rules that compute it. */
 export default function TargetsPage() {
   const info = useInfo();
-  const { data, error, loading, reload } = useLoad(() => api.target(info.today));
+  const { data, error, loading, reload } = useLoad(() => api.target(info.today), [info.today]);
 
   if (loading && !data) return <Loading />;
   if (error || !data) return <ErrorState message={error ?? ''} onRetry={reload} />;

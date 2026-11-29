@@ -1,5 +1,6 @@
 // "A day" is a calendar day in the user's time zone (Europe/Amsterdam by default). Every diary day,
 // day total, training day and date range goes through here, so they all agree.
+import { z } from 'zod';
 
 /** The calendar date (YYYY-MM-DD) of an instant in a time zone. */
 export function dayOf(instant: Date | string | number, timeZone: string): string {
@@ -30,3 +31,13 @@ export function daysBetween(a: string, b: string): number {
 }
 
 export const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Whether a string is a day that exists (YYYY-MM-DD; not 2026-02-30). */
+export function isDay(s: string): boolean {
+  if (!DAY_PATTERN.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+/** A day in a request: a calendar date that exists, so the database never gets one it can't read. */
+export const daySchema = z.string().refine(isDay, 'not a valid date (YYYY-MM-DD)');
