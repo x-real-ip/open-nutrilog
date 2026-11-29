@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import type { ProgressResponse } from '@shared/types.ts';
 import { Link } from 'react-router-dom';
 import { useInfo } from '../App.tsx';
 import { api } from '../api.ts';
@@ -6,10 +7,73 @@ import { BarChart, LineChart } from '../components/Charts.tsx';
 import { ErrorState, Loading, toast, useLoad } from '../components/ui.tsx';
 import { WeighInImportSheet } from '../components/WeighInImportSheet.tsx';
 import { parseNumber } from '../food.ts';
-import { grams, kcal, kg, num, shortDate } from '../format.ts';
+import { addDaysTo, dateWithYear, grams, kcal, kg, num, shortDate } from '../format.ts';
 import { t } from '../i18n.ts';
 
 const RANGES = [28, 56, 91];
+
+/** Periods for the weight chart: weight moves slowly, so these reach further back than the intake's. */
+const WEIGHT_RANGES = [
+  { id: '3m', days: 91, label: () => t('3 months', '3 maanden') },
+  { id: '6m', days: 182, label: () => t('6 months', '6 maanden') },
+  { id: '1y', days: 365, label: () => t('1 year', '1 jaar') },
+  { id: 'all', days: null, label: () => t('All', 'Alles') },
+] as const;
+type WeightRange = (typeof WEIGHT_RANGES)[number]['id'];
+
+type WeightPoint = ProgressResponse['weights'][number];
+
+/**
+ * Your weight over time: the trend line with each weigh-in as a dot, on a real time axis (a gap without weigh-ins
+ * stays a gap), with its own period. It opens on the shortest period that has at least two weigh-ins.
+ */
+function WeightChart({ weights, today }: { weights: WeightPoint[]; today: string }) {
+  const inRange = (r: (typeof WEIGHT_RANGES)[number]) => (r.days === null ? weights : weights.filter((w) => w.date >= addDaysTo(today, -r.days)));
+  const [range, setRange] = useState<WeightRange>(() => (WEIGHT_RANGES.find((r) => inRange(r).length > 1) ?? WEIGHT_RANGES[3]).id);
+  if (weights.length < 2) return null;
+  const shown = inRange(WEIGHT_RANGES.find((r) => r.id === range)!);
+  const first = shown[0];
+  const last = shown.at(-1);
+  const long = first && last ? Date.parse(last.date) - Date.parse(first.date) > 300 * 86_400_000 : false;
+  const label = (d: string) => (long ? dateWithYear(d) : shortDate(d));
+  const change = first && last && shown.length > 1 ? Math.round((last.trendKg - first.trendKg) * 10) / 10 : null;
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      <div className="chips" aria-label={t('Weight period', 'Periode gewicht')}>
+        {WEIGHT_RANGES.map((r) => (
+          <button key={r.id} aria-pressed={range === r.id} onClick={() => setRange(r.id)}>
+            {r.label()}
+          </button>
+        ))}
+      </div>
+      {shown.length > 1 ? (
+        <LineChart
+          title={t('Weight', 'Gewicht')}
+          sub={
+            change !== null
+              ? t(
+                  `Trend ${change > 0 ? '+' : change < 0 ? '−' : '±'}${kg(Math.abs(change))} kg from ${label(first!.date)}. Line: the trend; dots: your weigh-ins.`,
+                  `Trend ${change > 0 ? '+' : change < 0 ? '−' : '±'}${kg(Math.abs(change))} kg sinds ${label(first!.date)}. Lijn: de trend; stippen: je wegingen.`,
+                )
+              : undefined
+          }
+          unit=" kg"
+          data={shown.map((w) => ({
+            label: label(w.date),
+            value: w.trendKg,
+            detail: t(`${kg(w.weightKg)} kg (trend ${kg(w.trendKg)} kg)`, `${kg(w.weightKg)} kg (trend ${kg(w.trendKg)} kg)`),
+          }))}
+          points={shown.map((w) => w.weightKg)}
+          xs={shown.map((w) => Date.parse(`${w.date}T00:00:00Z`))}
+        />
+      ) : (
+        <p className="muted small" style={{ margin: 0 }}>
+          {t('No weigh-ins in this period; choose a longer one.', 'Geen wegingen in deze periode; kies een langere.')}
+        </p>
+      )}
+    </div>
+  );
+}
 
 export default function ProgressPage() {
   const info = useInfo();
@@ -48,7 +112,6 @@ export default function ProgressPage() {
   };
 
   const latest = p.weights.at(-1);
-  const weights = p.weights.filter((w) => w.date >= p.days[0].date);
   const logged = p.days.filter((d) => d.logged);
   const change = p.weeklyChangeKg;
 
@@ -59,14 +122,6 @@ export default function ProgressPage() {
         <Link className="link-btn" to="/week">
           {t('Weekly report', 'Weekoverzicht')}
         </Link>
-      </div>
-
-      <div className="chips" aria-label={t('Period', 'Periode')}>
-        {RANGES.map((r) => (
-          <button key={r} aria-pressed={range === r} onClick={() => setRange(r)}>
-            {t(`${r / 7} weeks`, `${r / 7} weken`)}
-          </button>
-        ))}
       </div>
 
       <section className="section stack" aria-label={t('Body weight', 'Lichaamsgewicht')}>
@@ -93,15 +148,7 @@ export default function ProgressPage() {
             {t('Save today', 'Vandaag opslaan')}
           </button>
         </form>
-        {weights.length > 1 && (
-          <LineChart
-            title={t('Trend weight', 'Trendgewicht')}
-            sub={t('Line: the trend (smoothed). Dots: your weigh-ins.', 'Lijn: de trend (afgevlakt). Stippen: je wegingen.')}
-            unit=" kg"
-            data={weights.map((w) => ({ label: shortDate(w.date), value: w.trendKg, detail: `${kg(w.trendKg)} kg (${t('weighed', 'gewogen')} ${kg(w.weightKg)} kg)` }))}
-            points={weights.map((w) => w.weightKg)}
-          />
-        )}
+        <WeightChart weights={p.weights} today={info.today} />
         {entries.length > 0 && (
           <div className="list">
             {[...entries]
@@ -127,6 +174,13 @@ export default function ProgressPage() {
 
       <section className="section stack" aria-label={t('Intake', 'Inname')}>
         <h2>{t('Intake', 'Inname')}</h2>
+        <div className="chips" aria-label={t('Period', 'Periode')}>
+          {RANGES.map((r) => (
+            <button key={r} aria-pressed={range === r} onClick={() => setRange(r)}>
+              {t(`${r / 7} weeks`, `${r / 7} weken`)}
+            </button>
+          ))}
+        </div>
         {logged.length === 0 ? (
           <p className="muted" style={{ margin: 0 }}>
             {t('Log what you eat in the diary to see it here.', 'Log wat je eet in het dagboek om het hier te zien.')}
