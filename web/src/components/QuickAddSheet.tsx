@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import type { DiaryEntry, EntryInput } from '@shared/types.ts';
 import { newId, removeEntry, saveEntry } from '../api.ts';
 import { parseNumber, previewEntry } from '../food.ts';
-import { num } from '../format.ts';
+import { useInfo } from '../App.tsx';
+import { loggedForNote, num } from '../format.ts';
 import { t } from '../i18n.ts';
-import { Sheet } from './ui.tsx';
+import { Sheet, toast } from './ui.tsx';
 
 const field = (n: number | null | undefined) => (n === null || n === undefined ? '' : num(n, 1));
 
@@ -27,6 +28,7 @@ export function QuickAddSheet({
   const [protein, setProtein] = useState('');
   const [carbs, setCarbs] = useState('');
   const [fat, setFat] = useState('');
+  const { today } = useInfo();
 
   useEffect(() => {
     if (!open) return;
@@ -52,6 +54,8 @@ export function QuickAddSheet({
     const input: EntryInput = { day, mealId: entry?.mealId ?? mealId, productId: null, amount: Math.max(kcal!, 0.1), unit: 'kcal', quick };
     const id = entry?.id ?? newId();
     await saveEntry(input, previewEntry(id, input, null, entry?.createdAt));
+    const note = entry ? null : loggedForNote(day, today);
+    if (note) toast(note);
     onClose();
   };
 

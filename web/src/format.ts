@@ -57,8 +57,29 @@ export function addDaysTo(day: string, n: number): string {
 }
 
 /** Today / Yesterday / Tomorrow, else the long date. `today` comes from the server (the profile's time zone). */
+/** Whole days from today to `day`: 0 today, negative before, positive ahead. */
+export function daysFromToday(day: string, today: string): number {
+  return Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
+}
+
+/** A day inside a sentence ("Logged for yesterday"): today, yesterday, tomorrow, else "Mon 24 Nov". */
+export function dayInText(day: string, today: string): string {
+  const diff = daysFromToday(day, today);
+  if (diff === 0) return t('today', 'vandaag');
+  if (diff === -1) return t('yesterday', 'gisteren');
+  if (diff === 1) return t('tomorrow', 'morgen');
+  return new Date(`${day}T12:00:00Z`).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
+
+/** The toast after logging on a day that isn't today, so you see where it went; null for today. */
+export function loggedForNote(day: string, today: string): string | null {
+  if (day === today) return null;
+  const when = dayInText(day, today);
+  return t(`Logged for ${when}`, `Gelogd voor ${when}`);
+}
+
 export function dayLabel(day: string, today: string): string {
-  const diff = Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
+  const diff = daysFromToday(day, today);
   if (diff === 0) return t('Today', 'Vandaag');
   if (diff === -1) return t('Yesterday', 'Gisteren');
   if (diff === 1) return t('Tomorrow', 'Morgen');

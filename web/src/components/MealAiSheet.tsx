@@ -4,7 +4,7 @@ import { scale } from '@shared/nutrition.ts';
 import { api, newId, saveEntry } from '../api.ts';
 import { useInfo } from '../App.tsx';
 import { parseNumber, previewEntry } from '../food.ts';
-import { kcal, num } from '../format.ts';
+import { dayInText, kcal, num } from '../format.ts';
 import { getLang, t } from '../i18n.ts';
 import { resizePhoto } from '../photo.ts';
 import { listen, speechSupported } from '../speech.ts';
@@ -147,7 +147,8 @@ export function MealAiSheet({
       }
       n++;
     }
-    toast(t(`${n} logged`, `${n} gelogd`));
+    const when = day === info.today ? null : dayInText(day, info.today);
+    toast(when ? t(`${n} logged for ${when}`, `${n} gelogd voor ${when}`) : t(`${n} logged`, `${n} gelogd`));
     onClose();
   };
 

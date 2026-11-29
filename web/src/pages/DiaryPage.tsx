@@ -16,7 +16,7 @@ import { ProductForm } from '../components/ProductForm.tsx';
 import { QuickAddSheet } from '../components/QuickAddSheet.tsx';
 import { ErrorState, Loading, toast, useLoad } from '../components/ui.tsx';
 import { amountLabel, macroLine } from '../food.ts';
-import { addDaysTo, dayLabel, kcal } from '../format.ts';
+import { addDaysTo, dayInText, dayLabel, daysFromToday, kcal, longDate } from '../format.ts';
 import { t } from '../i18n.ts';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -77,6 +77,16 @@ export default function DiaryPage() {
   const mealName = (id: number) => view.meals.find((m) => m.id === id)?.name ?? '';
   const queued = pendingCount();
   const dayGoal = goal.data?.target?.kcal ?? null;
+  // Which day you are logging for, at a glance: today has a soft green tint, a day ahead a soft yellow one.
+  const diff = daysFromToday(day, info.today);
+  const kind = diff === 0 ? 'today' : diff > 0 ? 'future' : 'past';
+  const when =
+    Math.abs(diff) <= 1
+      ? longDate(day)
+      : diff > 0
+        ? t(`in ${diff} days`, `over ${diff} dagen`)
+        : t(`${-diff} days ago`, `${-diff} dagen geleden`);
+  const forDay = diff === 0 ? '' : ` · ${dayInText(day, info.today)}`;
 
   const toggle = (ids: string[], on: boolean) =>
     setSelected((cur) => {
@@ -132,7 +142,7 @@ export default function DiaryPage() {
   };
 
   return (
-    <main className="page">
+    <main className={`page day-${kind}`}>
       <div className="page-head day-head">
         <Link className="icon-btn" to={`/diary/${addDaysTo(day, -1)}`} aria-label={t('Previous day', 'Vorige dag')}>
           <IconBack />
@@ -149,6 +159,14 @@ export default function DiaryPage() {
         <Link className="icon-btn" to={`/diary/${addDaysTo(day, 1)}`} aria-label={t('Next day', 'Volgende dag')}>
           <IconChevron />
         </Link>
+      </div>
+      <div className="day-sub">
+        <span className="when">{when}</span>
+        {diff !== 0 && (
+          <Link className="link-btn small" to="/diary">
+            {t('Back to today', 'Naar vandaag')}
+          </Link>
+        )}
       </div>
 
       <section className="panel day-total" aria-label={t('Total of the day', 'Totaal van de dag')}>
@@ -287,7 +305,7 @@ export default function DiaryPage() {
 
       <AddFoodSheet
         open={sheet?.kind === 'add'}
-        title={sheet?.kind === 'add' ? t(`Add to ${mealName(sheet.mealId).toLowerCase()}`, `Toevoegen aan ${mealName(sheet.mealId).toLowerCase()}`) : ''}
+        title={sheet?.kind === 'add' ? t(`Add to ${mealName(sheet.mealId).toLowerCase()}${forDay}`, `Toevoegen aan ${mealName(sheet.mealId).toLowerCase()}${forDay}`) : ''}
         onClose={() => setSheet(null)}
         onPick={(product) => sheet?.kind === 'add' && setSheet({ kind: 'amount', mealId: sheet.mealId, product, entry: null })}
         onScan={() => sheet?.kind === 'add' && setSheet({ kind: 'scan', mealId: sheet.mealId })}
@@ -310,7 +328,7 @@ export default function DiaryPage() {
           if (sheet?.kind !== 'add') return;
           setSheet(null);
           await logSavedMeal(m, day, sheet.mealId);
-          toast(t(`Logged “${m.name}”`, `“${m.name}” gelogd`));
+          toast(t(`Logged “${m.name}”${forDay}`, `“${m.name}” gelogd${forDay}`));
         }}
         onDescribe={info.aiConfigured ? () => sheet?.kind === 'add' && setSheet({ kind: 'ai', mode: 'text', mealId: sheet.mealId }) : undefined}
         onVoice={info.aiConfigured ? () => sheet?.kind === 'add' && setSheet({ kind: 'ai', mode: 'voice', mealId: sheet.mealId }) : undefined}
