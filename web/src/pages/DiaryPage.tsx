@@ -77,6 +77,8 @@ export default function DiaryPage() {
   const mealName = (id: number) => view.meals.find((m) => m.id === id)?.name ?? '';
   const queued = pendingCount();
   const dayGoal = goal.data?.target?.kcal ?? null;
+  const eatenKcal = Math.round(view.totals.kcal);
+  const overBy = dayGoal ? eatenKcal - dayGoal : 0;
   // Which day you are logging for, at a glance: today has a soft green tint, a day ahead a soft yellow one.
   const diff = daysFromToday(day, info.today);
   const kind = diff === 0 ? 'today' : diff > 0 ? 'future' : 'past';
@@ -169,11 +171,11 @@ export default function DiaryPage() {
         )}
       </div>
 
-      <section className="panel day-total" aria-label={t('Total of the day', 'Totaal van de dag')}>
+      <section className={`panel day-total${overBy > 0 ? ' over' : ''}`} aria-label={t('Total of the day', 'Totaal van de dag')}>
         <div className="spread">
           {dayGoal ? (
             <span className="value num">
-              {Math.round(view.totals.kcal)}
+              {eatenKcal}
               <span className="of-goal"> / {kcal(dayGoal)}</span>
             </span>
           ) : (
@@ -188,12 +190,25 @@ export default function DiaryPage() {
             )}
           </span>
         </div>
-        <div className="muted small">
-          {macroLine(view.totals)}
-          {dayGoal
-            ? ` · ${view.totals.kcal > dayGoal ? t(`${Math.round(view.totals.kcal - dayGoal)} over`, `${Math.round(view.totals.kcal - dayGoal)} te veel`) : t(`${Math.round(dayGoal - view.totals.kcal)} left`, `nog ${Math.round(dayGoal - view.totals.kcal)}`)}`
-            : ''}
-        </div>
+        {dayGoal ? (
+          <>
+            {/* Green up to the target; past it the part over the target is red, so going over shows at a glance. */}
+            <div className="kcal-bar" aria-hidden="true">
+              <span className="fill" style={{ width: `${(Math.min(eatenKcal, dayGoal) / Math.max(eatenKcal, dayGoal)) * 100}%` }} />
+              {overBy > 0 && <span className="past" style={{ width: `${(overBy / eatenKcal) * 100}%` }} />}
+            </div>
+            <div className="spread small">
+              {overBy > 0 ? (
+                <strong className="over-note">{t(`${kcal(overBy)} over your target`, `${kcal(overBy)} boven je doel`)}</strong>
+              ) : (
+                <span className="muted">{t(`${kcal(dayGoal - eatenKcal)} left`, `nog ${kcal(dayGoal - eatenKcal)}`)}</span>
+              )}
+              <span className="muted">{macroLine(view.totals)}</span>
+            </div>
+          </>
+        ) : (
+          <div className="muted small">{macroLine(view.totals)}</div>
+        )}
       </section>
 
       {meals.map((meal) => {
@@ -216,7 +231,7 @@ export default function DiaryPage() {
                   {allPicked ? t('Select none', 'Niets selecteren') : t('Select all', 'Alles selecteren')}
                 </button>
               ) : (
-                <span className="muted num">
+                <span className={`num ${mealGoal && Math.round(total.kcal) > mealGoal.kcal ? 'meal-over' : 'muted'}`}>
                   {mealGoal ? `${Math.round(total.kcal)} / ${kcal(mealGoal.kcal)}` : entries.length > 0 ? kcal(total.kcal) : ''}
                 </span>
               )}
