@@ -2,17 +2,12 @@
 // works on its own. Calls have a short timeout, answers are cached for a minute, and nothing here throws: when
 // Open Strength is down the link is "not reachable" and targets fall back to the days you mark yourself.
 //
-// What the link does here:
-// - Workouts (in progress or finished) make a day a training day and add their energy to the target.
-// - This app owns body weight: weigh-ins are sent to Open Strength (queued in integration_outbox while it is
-//   down), so its starting weights use your current weight. On the first link, Open Strength's history is
-//   imported once.
-// - Open Strength's profile prefills age, height and weight, and its goal is compared with the phase here.
+// Data goes one way, from here to Open Strength: your weigh-ins are sent there (queued in integration_outbox while
+// it is down) and it reads your nutrition phase. The only thing read from Open Strength is your workouts: in
+// progress or finished, they make a day a training day and add their energy to the target. Its profile and
+// weigh-ins never come here.
 import { config } from '../config.ts';
-import { all, getSetting, one, run } from '../db.ts';
-import { loc, type Localized } from '../i18n.ts';
-import { isDay } from './days.ts';
-import type { Phase } from './targets.ts';
+import { all, one, run } from '../db.ts';
 import type { Workout } from './targets.ts';
 
 export type LinkStatus = 'off' | 'ok' | 'unreachable';
@@ -28,15 +23,6 @@ export interface StrengthWorkout {
   isDeload: boolean;
   totalSets: number;
   volumeKg: number;
-}
-
-export interface StrengthProfile {
-  goal: 'hypertrophy' | 'strength' | 'conditioning' | 'fat_loss';
-  level: string;
-  age: number;
-  heightCm: number;
-  weightKg: number;
-  language: 'en' | 'nl';
 }
 
 export function linked(): boolean {
@@ -94,13 +80,10 @@ async function cachedGet<T>(path: string): Promise<T | null> {
   }
 }
 
-export async function strengthProfile(): Promise<StrengthProfile | null> {
-  return cachedGet<StrengthProfile>('/profile');
-}
-
-export async function linkStatus(): Promise<LinkStatus> {
+/** Whether Open Strength answers, checked with today's workouts (cached like every read). */
+export async function linkStatus(day: string): Promise<LinkStatus> {
   if (!linked()) return 'off';
-  await strengthProfile();
+  await strengthWorkouts(day, day);
   return lastStatus;
 }
 
@@ -122,20 +105,6 @@ export async function workoutsByDay(from: string, to: string): Promise<Map<strin
     });
   }
   return out;
-}
-
-/** A gentle note when the training goal and the nutrition phase pull different ways. Neither app changes the other. */
-export function goalClash(goal: StrengthProfile['goal'] | undefined, phase: Phase, ratePctPerWeek: number): Localized | null {
-  if ((goal === 'hypertrophy' || goal === 'strength') && phase === 'cut' && ratePctPerWeek >= 0.75) {
-    return loc(
-      'Open Strength has you training to build muscle or strength, while you are cutting fast here. Expect slower progress in the gym, or choose a slower pace.',
-      'In Open Strength train je voor spiermassa of kracht, terwijl je hier snel afvalt. Reken op tragere vooruitgang in de sportschool, of kies een rustiger tempo.',
-    );
-  }
-  if (goal === 'fat_loss' && phase === 'bulk') {
-    return loc('Open Strength has fat loss as your training goal, while you are building here.', 'In Open Strength is vetverlies je trainingsdoel, terwijl je hier aankomt.');
-  }
-  return null;
 }
 
 // ---------- Body weight: this app owns it ----------
@@ -187,31 +156,6 @@ export async function flushOutbox(): Promise<number> {
 
 export async function outboxSize(): Promise<number> {
   return (await one<{ n: number }>('SELECT count(*)::int AS n FROM integration_outbox'))!.n;
-}
-
-/**
- * The first time the apps are linked, Open Strength's weigh-ins come over once (days that already have a weigh-in
- * here keep theirs). After that this app is the source and Open Strength only receives.
- */
-export async function importStrengthWeightsOnce(today: string): Promise<number> {
-  if (!linked() || (await getSetting('strength_weights_imported'))) return 0;
-  let list: { date: string; weightKg: number }[];
-  try {
-    list = await call('GET', `/body-weights?from=2000-01-01&to=${today}`);
-  } catch {
-    lastStatus = 'unreachable';
-    return 0;
-  }
-  let added = 0;
-  for (const w of list) {
-    if (!isDay(w.date) || !(w.weightKg >= 30 && w.weightKg <= 300)) continue;
-    added += await run(
-      'INSERT INTO body_weights (measured_on, weight_kg, created_at) VALUES ($1, $2, now()) ON CONFLICT (measured_on) DO NOTHING',
-      [w.date, Math.round(w.weightKg * 10) / 10],
-    );
-  }
-  await run(`INSERT INTO settings (key, value) VALUES ('strength_weights_imported', $1) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, [new Date().toISOString()]);
-  return added;
 }
 
 let timer: NodeJS.Timeout | null = null;

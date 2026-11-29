@@ -1,5 +1,5 @@
-// The link with Open Strength: token-only integration API, workouts making training days, weigh-ins in both
-// directions (outbox while Open Strength is down, a one-time import), and quiet degradation.
+// The link with Open Strength: token-only integration API, workouts making training days, data one way (weigh-ins
+// go there, with an outbox while it is down; nothing but workouts comes here), and quiet degradation.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -80,7 +80,6 @@ beforeEach(async () => {
   received.length = 0;
   await call('POST', '/api/import/json', { app: 'open-nutrilog', tables: {} });
   await run('DELETE FROM integration_outbox');
-  await run(`DELETE FROM settings WHERE key = 'strength_weights_imported'`);
   today = (await call('GET', '/api/info')).body.today;
 });
 
@@ -140,7 +139,8 @@ test('workouts from Open Strength make training days; a finished one counts its 
   const linkedNow = (await call('GET', '/api/linked/strength')).body;
   assert.equal(linkedNow.status, 'ok');
   assert.equal(linkedNow.todayWorkouts[0].dayName, 'Full body A');
-  assert.equal(linkedNow.profile.goal, 'hypertrophy');
+  assert.equal(linkedNow.profile, undefined, 'Open Strength\'s profile is not read');
+  assert.ok(received.filter((r) => r.method === 'GET').every((r) => r.url.startsWith('/api/integration/v1/workouts?')), 'only workouts are read');
 });
 
 test('Open Strength down: targets fall back quickly to the days you mark yourself', async () => {
@@ -158,7 +158,7 @@ test('Open Strength down: targets fall back quickly to the days you mark yoursel
   assert.equal((await call('GET', '/api/linked/strength')).body.status, 'off');
 });
 
-test('weigh-ins go to Open Strength (an outbox while it is down); its weigh-ins come in without an echo', async () => {
+test('weigh-ins go to Open Strength (an outbox while it is down); none come back from there', async () => {
   link(true);
   await call('PUT', '/api/profile', { ...spec, weightKg: null });
   await call('POST', '/api/body-weights', { weightKg: 79.6, date: '2026-11-20' });
@@ -186,24 +186,19 @@ test('weigh-ins go to Open Strength (an outbox while it is down); its weigh-ins 
   await call('POST', '/api/body-weights', { weightKg: 79.3, date: '2026-11-21' });
   assert.deepEqual(received.map((r) => `${r.method} ${r.url}`), ['PUT /api/integration/v1/body-weights/2026-11-21']);
 
-  // From Open Strength: stored, profile follows, nothing sent back.
-  received.length = 0;
-  await call('PUT', '/api/integration/v1/body-weights/2026-11-22', { weightKg: 78.9 }, bearer);
-  assert.equal((await call('GET', '/api/profile')).body.profile.weightKg, 78.9);
-  await call('DELETE', '/api/integration/v1/body-weights/2026-11-22', undefined, bearer);
+  // Data goes one way: Open Strength can't write weigh-ins here.
+  assert.equal((await call('PUT', '/api/integration/v1/body-weights/2026-11-22', { weightKg: 78.9 }, bearer)).status, 404);
+  assert.equal((await call('DELETE', '/api/integration/v1/body-weights/2026-11-21', undefined, bearer)).status, 404);
   assert.equal((await call('GET', '/api/profile')).body.profile.weightKg, 79.3);
-  assert.ok(!received.some((r) => r.url.includes('body-weights')));
 });
 
-test('first link: Open Strength\'s weigh-ins come over once; days with a weigh-in here keep theirs', async () => {
+test('linking never brings Open Strength\'s weigh-ins or profile here', async () => {
   await call('PUT', '/api/profile', { ...spec, weightKg: null });
   await call('POST', '/api/body-weights', { weightKg: 83, date: '2026-10-08' });
   link(true);
-  await call('GET', '/api/linked/strength');
-  let entries = (await call('GET', '/api/body-weights')).body.entries;
-  assert.deepEqual(entries.map((e: any) => [e.date, e.weightKg]), [['2026-10-01', 82.4], ['2026-10-08', 83]]);
-  strengthWeights.push({ date: '2026-10-15', weightKg: 81 });
-  await call('GET', '/api/linked/strength');
-  entries = (await call('GET', '/api/body-weights')).body.entries;
-  assert.equal(entries.length, 2, 'only once');
+  received.length = 0;
+  assert.equal((await call('GET', '/api/linked/strength')).body.status, 'ok');
+  const entries = (await call('GET', '/api/body-weights')).body.entries;
+  assert.deepEqual(entries.map((e: any) => [e.date, e.weightKg]), [['2026-10-08', 83]], 'only the weigh-ins made here');
+  assert.deepEqual([...new Set(received.map((r) => `${r.method} ${new URL(r.url, 'http://x').pathname}`))], ['GET /api/integration/v1/workouts']);
 });

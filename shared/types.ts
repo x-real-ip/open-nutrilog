@@ -357,11 +357,10 @@ export interface WeekReport {
 // ---------- Open Strength ----------
 
 /** The link with Open Strength, for the PWA (GET /api/linked/strength). */
+/** The link with Open Strength. Data goes one way, from here to there; only its workouts are read. */
 export interface LinkedStrength {
   status: 'off' | 'ok' | 'unreachable';
-  profile: { goal: 'hypertrophy' | 'strength' | 'conditioning' | 'fat_loss'; level: string; age: number; heightCm: number; weightKg: number; language: Language } | null;
   todayWorkouts: { id: number; status: 'in_progress' | 'completed'; durationMinutes: number; dayName: string; totalSets: number; volumeKg: number }[];
-  clash: string | null;
   /** Weigh-ins waiting to be sent. */
   pendingWeights: number;
 }

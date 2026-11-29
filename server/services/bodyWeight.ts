@@ -1,8 +1,8 @@
 // Body weight over time, one entry per day. The latest entry is the profile's weight, so targets always use your
 // current weight; editing the weight in the profile also logs it for today.
 //
-// When linked with Open Strength, this app owns body weight: every weigh-in is also sent there (queued while it is
-// down). Weigh-ins Open Strength sends here arrive through applyBodyWeight and are not sent back.
+// When linked with Open Strength, weight goes one way, from here to there: every weigh-in is also sent there (queued
+// while it is down). Nothing comes back from Open Strength; your weight is entered here only.
 import { z } from 'zod';
 import type { BodyWeightEntry, Profile } from '../../shared/types.ts';
 import { all, getPool, nowIso, one, run, type Queryable } from '../db.ts';
@@ -62,13 +62,6 @@ export async function noteProfileWeight(before: Profile | null, after: Profile):
     await recordBodyWeight(after.weightKg, day);
     await sendWeight(day, Math.round(after.weightKg * 10) / 10);
   }
-}
-
-/** A weigh-in from Open Strength (or its removal): stored here, never sent back. */
-export async function applyBodyWeight(day: string, weightKg: number | null): Promise<void> {
-  if (weightKg === null) await run('DELETE FROM body_weights WHERE measured_on = $1', [day]);
-  else await recordBodyWeight(weightKg, day);
-  await syncProfile();
 }
 
 export const importSchema = z

@@ -126,8 +126,9 @@ approach and adapt it. There is no shared package between the two repos; copying
   configured. A session cookie is not enough.
 - Calls to Open Strength go through `services/strength.ts` only: 2 s timeout, 60 s cache, 15 s pause after a failure,
   never throwing. Its workouts reach the target engine through `setWorkoutSource()`, nowhere else.
-- This app owns body weight: local weigh-ins are sent to Open Strength (`integration_outbox` while it is down);
-  weigh-ins from there are applied with `applyBodyWeight` and never sent back.
+- Data goes one way, from here to Open Strength: weigh-ins are sent there (`integration_outbox` while it is down) and
+  it reads the nutrition phase; `/api/integration/v1/*` is read only. The only thing read from Open Strength is its
+  workouts (training days); never its weigh-ins or profile. Don't add calls that bring other data here.
 
 ## Checks before a PR
 

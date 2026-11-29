@@ -10,7 +10,7 @@ import { aiConfigured } from './aiSettings.ts';
 import { daySummaries, progress, targetFor } from './dayTargets.ts';
 import { addDays, today } from './days.ts';
 import { timeZoneOf } from './profile.ts';
-import { linked, strengthProfile, strengthWorkouts } from './strength.ts';
+import { linked, strengthWorkouts } from './strength.ts';
 
 export const suggestionSchema = z.object({ phase: z.enum(['cut', 'maintain', 'bulk']), ratePctPerWeek: z.number().min(0).max(1) }).strict();
 
@@ -95,17 +95,15 @@ export async function nutritionFacts(profile: Profile | null): Promise<string> {
 
   // Training, from Open Strength when linked.
   if (linked()) {
-    const [sp, workouts] = await Promise.all([strengthProfile(), strengthWorkouts(addDays(now, -14), now)]);
-    if (sp) {
-      const goal = { hypertrophy: T('muscle growth', 'spiermassa'), strength: T('strength', 'kracht'), conditioning: T('conditioning', 'conditie'), fat_loss: T('fat loss', 'vetverlies') }[sp.goal];
-      const minutes = workouts.reduce((a, w) => a + w.durationMinutes, 0);
+    const workouts = await strengthWorkouts(addDays(now, -14), now);
+    const minutes = workouts.reduce((a, w) => a + w.durationMinutes, 0);
+    if (workouts.length)
       lines.push(
         T(
-          `Training (Open Strength): goal ${goal}, level ${sp.level}; ${workouts.length} workouts in the last 14 days, ${minutes} minutes in total.`,
-          `Training (Open Strength): doel ${goal}, niveau ${sp.level}; ${workouts.length} trainingen in de laatste 14 dagen, samen ${minutes} minuten.`,
+          `Training (Open Strength): ${workouts.length} workouts in the last 14 days, ${minutes} minutes in total.`,
+          `Training (Open Strength): ${workouts.length} trainingen in de laatste 14 dagen, samen ${minutes} minuten.`,
         ),
       );
-    }
   }
   return lines.join('\n');
 }
