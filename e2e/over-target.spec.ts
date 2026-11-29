@@ -1,5 +1,5 @@
-// Going over the day's target in the diary is plain to see, in both languages: the total turns red, a bar runs on
-// in red past the target, and a line says by how much.
+// The diary shows what is left of the day's target, going below zero once you ate more, in both languages: the
+// number turns red, a bar runs on in red past the target, and a line says what you ate and by how much you went over.
 import { expect, test, type Page } from '@playwright/test';
 
 function collectErrors(page: Page): string[] {
@@ -33,13 +33,15 @@ for (const lang of ['en', 'nl'] as const) {
     };
 
     await page.goto('/diary');
-    await expect(total).toContainText('/ 2');
+    await expect(total.locator('.value')).toHaveText('2000 / 2000 kcal');
     await quickAdd('1500');
-    await expect(total.getByText(T('500 kcal left', 'nog 500 kcal'))).toBeVisible();
+    await expect(total.locator('.value')).toHaveText('500 / 2000 kcal');
+    await expect(total.getByText(T('1500 kcal eaten · 500 left', '1500 kcal gegeten · nog 500'))).toBeVisible();
     await expect(total).not.toHaveClass(/\bover\b/);
 
     await quickAdd('800');
-    await expect(total.getByText(T('300 kcal over your target', '300 kcal boven je doel'))).toBeVisible();
+    await expect(total.locator('.value')).toHaveText('−300 / 2000 kcal');
+    await expect(total.getByText(T('2300 kcal eaten · 300 over your target', '2300 kcal gegeten · 300 boven je doel'))).toBeVisible();
     await expect(total).toHaveClass(/\bover\b/);
     await expect(total.locator('.kcal-bar .past')).toBeVisible();
     expect(errors).toEqual([]);

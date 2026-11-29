@@ -174,8 +174,9 @@ export default function DiaryPage() {
       <section className={`panel day-total${overBy > 0 ? ' over' : ''}`} aria-label={t('Total of the day', 'Totaal van de dag')}>
         <div className="spread">
           {dayGoal ? (
-            <span className="value num">
-              {eatenKcal}
+            // What is left of the day's target, below zero once you ate more; the target after the slash.
+            <span className="value num" aria-label={overBy > 0 ? t(`${overBy} kcal over the target of ${dayGoal}`, `${overBy} kcal boven het doel van ${dayGoal}`) : t(`${-overBy} kcal left of ${dayGoal}`, `nog ${-overBy} kcal van ${dayGoal}`)}>
+              {overBy > 0 ? `−${overBy}` : -overBy}
               <span className="of-goal"> / {kcal(dayGoal)}</span>
             </span>
           ) : (
@@ -199,9 +200,9 @@ export default function DiaryPage() {
             </div>
             <div className="spread small">
               {overBy > 0 ? (
-                <strong className="over-note">{t(`${kcal(overBy)} over your target`, `${kcal(overBy)} boven je doel`)}</strong>
+                <strong className="over-note">{t(`${kcal(eatenKcal)} eaten · ${overBy} over your target`, `${kcal(eatenKcal)} gegeten · ${overBy} boven je doel`)}</strong>
               ) : (
-                <span className="muted">{t(`${kcal(dayGoal - eatenKcal)} left`, `nog ${kcal(dayGoal - eatenKcal)}`)}</span>
+                <span className="muted">{t(`${kcal(eatenKcal)} eaten · ${-overBy} left`, `${kcal(eatenKcal)} gegeten · nog ${-overBy}`)}</span>
               )}
               <span className="muted">{macroLine(view.totals)}</span>
             </div>
