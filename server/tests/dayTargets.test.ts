@@ -212,7 +212,7 @@ test('progress: intake against target per day and week, weight trend, averages',
   assert.equal((await call('GET', '/api/progress?days=2')).status, 400);
 });
 
-test('fasting: start (also back in time), change, end; one at a time; history; export', async () => {
+test('fasting: start (also back in time), change, end (also planned ahead); one at a time; history; export', async () => {
   const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
   assert.deepEqual((await call('GET', '/api/fasting')).body, { current: null, recent: [] });
 
@@ -244,6 +244,28 @@ test('fasting: start (also back in time), change, end; one at a time; history; e
   await call('POST', '/api/fasting/start', { goalHours: 16, startedAt: hoursAgo(2) });
   assert.equal((await call('POST', '/api/fasting/end', { endedAt: hoursAgo(3) })).status, 400, 'end before start');
 
+  // A planned end: the fast keeps running until then, and ends by itself at that time.
+  await call('POST', '/api/fasting/end', { endedAt: hoursAgo(-0) });
+  r = (await call('POST', '/api/fasting/start', { goalHours: 16, startedAt: hoursAgo(5) })).body;
+  r = (await call('POST', '/api/fasting/end', { endedAt: hoursAgo(-3) })).body;
+  assert.ok(r.current, 'still running');
+  assert.ok(Math.abs(Date.parse(r.current.plannedEndAt) - (Date.now() + 3 * 3_600_000)) < 60_000, r.current.plannedEndAt);
+  assert.equal((await call('POST', '/api/fasting/end', { endedAt: hoursAgo(-100) })).status, 400, 'at most 72 hours ahead');
+  r = (await call('PUT', '/api/fasting/current', { plannedEndAt: null })).body;
+  assert.equal(r.current.plannedEndAt, null, 'the plan can be dropped');
+  r = (await call('PUT', '/api/fasting/current', { plannedEndAt: hoursAgo(-1) })).body;
+  assert.ok(r.current.plannedEndAt);
+  assert.equal((await call('PUT', '/api/fasting/current', { plannedEndAt: hoursAgo(1) })).status, 400, 'a planned end lies ahead');
+  // Its time comes: the fast ended at the planned time (moved into the past here).
+  await run("UPDATE fasts SET planned_end_at = now() - interval '1 minute' WHERE ended_at IS NULL");
+  r = (await call('GET', '/api/fasting')).body;
+  assert.equal(r.current, null);
+  const planned = r.recent.find((x: any) => Math.abs(x.hours - (5 - 1 / 60)) < 0.05);
+  assert.ok(planned, JSON.stringify(r.recent));
+  assert.equal(planned.plannedEndAt, null);
+  r = (await call('POST', '/api/fasting/start', { goalHours: 16, startedAt: hoursAgo(2) })).body;
+  assert.ok(r.current, 'a new fast can start after a planned end passed');
+
   // Export and import keep them; delete one.
   const exported = (await call('GET', '/api/export/json')).body;
   await call('POST', '/api/import/json', { app: 'open-nutrilog', tables: {} });
@@ -251,9 +273,9 @@ test('fasting: start (also back in time), change, end; one at a time; history; e
   await call('POST', '/api/import/json', exported);
   r = (await call('GET', '/api/fasting')).body;
   assert.ok(r.current);
-  assert.equal(r.recent.length, 2);
+  assert.equal(r.recent.length, 4);
   r = (await call('DELETE', `/api/fasting/${r.recent[0].id}`)).body;
-  assert.equal(r.recent.length, 1);
+  assert.equal(r.recent.length, 3);
 });
 
 test('week report: last week by default; complete days only; protein days; trend; top foods', async () => {

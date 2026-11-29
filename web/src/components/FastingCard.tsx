@@ -31,16 +31,24 @@ function localInput(iso: string): string {
 /** Hours since the start, counted on this device so the timer moves without asking the server. */
 const elapsed = (f: Fast) => (Date.now() - new Date(f.startedAt).getTime()) / HOUR;
 
+/** A time picked in <input type="datetime-local"> as an instant, or null when empty or not a time. */
+function fromInput(text: string): string | null {
+  const d = new Date(text);
+  return text && !Number.isNaN(d.getTime()) ? d.toISOString() : null;
+}
+
 /**
- * The fasting timer: start a fast with a goal, see how long it has run, end it. `full` (the fasting page) adds
- * changing the start and the goal, and the history.
+ * The fasting timer: start a fast with a goal (now or earlier), see how long it has run, end it now, earlier, or
+ * plan its end ahead (it then ends by itself). `full` (the fasting page) adds changing the goal, and the history.
  */
 export function FastingCard({ defaultGoal, full = false }: { defaultGoal: number; full?: boolean }) {
   const { data, setData } = useLoad(() => api.fasting());
   const [goal, setGoal] = useState(defaultGoal);
   const [busy, setBusy] = useState(false);
+  /** A start or end time being picked: for a new fast, the running fast's start, or its end. */
   const [startText, setStartText] = useState<string | null>(null);
-  const [, setTick] = useState(0);
+  const [endText, setEndText] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
 
   // The timer moves every half minute.
   useEffect(() => {
@@ -48,6 +56,11 @@ export function FastingCard({ defaultGoal, full = false }: { defaultGoal: number
     return () => window.clearInterval(id);
   }, []);
   useEffect(() => setGoal(defaultGoal), [defaultGoal]);
+  // A planned end that has come: the server has ended the fast at that time.
+  const planned = data?.current?.plannedEndAt;
+  useEffect(() => {
+    if (planned && Date.now() >= Date.parse(planned)) void api.fasting().then(setData).catch(() => undefined);
+  }, [tick, planned, setData]);
 
   const run = async (fn: () => Promise<FastingState>, done?: string) => {
     setBusy(true);
@@ -90,43 +103,71 @@ export function FastingCard({ defaultGoal, full = false }: { defaultGoal: number
           <div className="track" role="meter" aria-label={t('Fast progress', 'Voortgang vasten')} aria-valuemin={0} aria-valuemax={cur.goalHours} aria-valuenow={Math.round(hours * 10) / 10}>
             <div className="bar" style={{ width: `${f * 100}%` }} />
           </div>
-          <div className="muted small">{t(`Started ${clock(cur.startedAt)}`, `Gestart ${clock(cur.startedAt)}`)}</div>
+          <div className="muted small">
+            {t(`Started ${clock(cur.startedAt)}`, `Gestart ${clock(cur.startedAt)}`)}
+            {cur.plannedEndAt && <span className="tag warn" style={{ marginLeft: 8 }}>{t(`Stops at ${clock(cur.plannedEndAt)}`, `Stopt om ${clock(cur.plannedEndAt)}`)}</span>}
+          </div>
           <button className="btn primary block" disabled={busy} onClick={() => void run(() => api.endFast(), t('Fast ended', 'Vasten beëindigd'))}>
-            {t('End fast', 'Vasten beëindigen')}
+            {cur.plannedEndAt ? t('End fast now', 'Vasten nu beëindigen') : t('End fast', 'Vasten beëindigen')}
           </button>
-          {full && (
-            <div className="stack">
-              {startText === null ? (
-                <button className="link-btn" onClick={() => setStartText(localInput(cur.startedAt))}>
-                  {t('I started at another time', 'Ik ben op een ander tijdstip begonnen')}
+
+          {endText === null ? (
+            <div className="row" style={{ gap: 16, flexWrap: 'wrap' }}>
+              <button className="link-btn small" onClick={() => setEndText(localInput(cur.plannedEndAt ?? new Date(Date.now() + HOUR).toISOString()))}>
+                {cur.plannedEndAt ? t('Change the planned end', 'Gepland einde wijzigen') : t('Stop at another time…', 'Op een ander tijdstip stoppen…')}
+              </button>
+              {cur.plannedEndAt && (
+                <button className="link-btn small" disabled={busy} onClick={() => void run(() => api.changeFast({ plannedEndAt: null }), t('Planned end dropped', 'Gepland einde geschrapt'))}>
+                  {t('Drop the planned end', 'Gepland einde schrappen')}
                 </button>
-              ) : (
-                <div className="row" style={{ gap: 8 }}>
-                  <input className="input" type="datetime-local" aria-label={t('Start of the fast', 'Start van het vasten')} value={startText} onChange={(e) => setStartText(e.target.value)} />
-                  <button
-                    className="btn small-btn"
-                    disabled={busy || !startText}
-                    onClick={() =>
-                      void run(async () => {
-                        const r = await api.changeFast({ startedAt: new Date(startText).toISOString() });
-                        setStartText(null);
-                        return r;
-                      }, t('Start changed', 'Start aangepast'))
-                    }
-                  >
-                    {t('Save', 'Opslaan')}
-                  </button>
-                </div>
               )}
-              <div className="field">
-                <span>{t('Goal', 'Doel')}</span>
-                <div className="chips wrap">
-                  {FAST_GOALS.map((g) => (
-                    <button key={g} type="button" aria-pressed={cur.goalHours === g} disabled={busy} onClick={() => void run(() => api.changeFast({ goalHours: g }))}>
-                      {g} {t('h', 'u')}
-                    </button>
-                  ))}
-                </div>
+            </div>
+          ) : (
+            <TimeRow
+              label={t('End of the fast', 'Einde van het vasten')}
+              hint={t('Earlier ends it then; later plans the end, and it stops by itself.', 'Eerder beëindigt het dan; later plant het einde, en het stopt vanzelf.')}
+              value={endText}
+              onChange={setEndText}
+              busy={busy}
+              onSave={(iso) =>
+                void run(async () => {
+                  const r = await api.endFast(iso);
+                  setEndText(null);
+                  return r;
+                }, Date.parse(iso) > Date.now() ? t('End planned', 'Einde gepland') : t('Fast ended', 'Vasten beëindigd'))
+              }
+            />
+          )}
+
+          {startText === null ? (
+            <button className="link-btn small" style={{ justifySelf: 'start' }} onClick={() => setStartText(localInput(cur.startedAt))}>
+              {t('I started at another time', 'Ik ben op een ander tijdstip begonnen')}
+            </button>
+          ) : (
+            <TimeRow
+              label={t('Start of the fast', 'Start van het vasten')}
+              value={startText}
+              max={localInput(new Date().toISOString())}
+              onChange={setStartText}
+              busy={busy}
+              onSave={(iso) =>
+                void run(async () => {
+                  const r = await api.changeFast({ startedAt: iso });
+                  setStartText(null);
+                  return r;
+                }, t('Start changed', 'Start aangepast'))
+              }
+            />
+          )}
+          {full && (
+            <div className="field">
+              <span>{t('Goal', 'Doel')}</span>
+              <div className="chips wrap">
+                {FAST_GOALS.map((g) => (
+                  <button key={g} type="button" aria-pressed={cur.goalHours === g} disabled={busy} onClick={() => void run(() => api.changeFast({ goalHours: g }))}>
+                    {g} {t('h', 'u')}
+                  </button>
+                ))}
               </div>
             </div>
           )}
@@ -146,9 +187,34 @@ export function FastingCard({ defaultGoal, full = false }: { defaultGoal: number
               </button>
             ))}
           </div>
-          <button className="btn primary block" disabled={busy} onClick={() => void run(() => api.startFast(goal), t('Fast started', 'Vasten gestart'))}>
+          {startText !== null && (
+            <label className="field">
+              <span>{t('Start of the fast', 'Start van het vasten')}</span>
+              <input className="input" type="datetime-local" max={localInput(new Date().toISOString())} value={startText} onChange={(e) => setStartText(e.target.value)} />
+            </label>
+          )}
+          <button
+            className="btn primary block"
+            disabled={busy || (startText !== null && !fromInput(startText))}
+            onClick={() =>
+              void run(async () => {
+                const r = await api.startFast(goal, startText === null ? undefined : fromInput(startText)!);
+                setStartText(null);
+                return r;
+              }, t('Fast started', 'Vasten gestart'))
+            }
+          >
             {t(`Start a ${goal}-hour fast`, `Start ${goal} uur vasten`)}
           </button>
+          {startText === null ? (
+            <button className="link-btn small" style={{ justifySelf: 'start' }} onClick={() => setStartText(localInput(new Date(Date.now() - HOUR).toISOString()))}>
+              {t('I started earlier…', 'Ik ben al eerder begonnen…')}
+            </button>
+          ) : (
+            <button className="link-btn small" style={{ justifySelf: 'start' }} onClick={() => setStartText(null)}>
+              {t('Start now instead', 'Toch nu starten')}
+            </button>
+          )}
         </>
       )}
 
@@ -177,5 +243,21 @@ export function FastingCard({ defaultGoal, full = false }: { defaultGoal: number
         </div>
       )}
     </section>
+  );
+}
+
+/** Picking a start or end time, with a save button. */
+function TimeRow({ label, hint, value, max, onChange, busy, onSave }: { label: string; hint?: string; value: string; max?: string; onChange: (v: string) => void; busy: boolean; onSave: (iso: string) => void }) {
+  const iso = fromInput(value);
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <div className="row" style={{ gap: 8 }}>
+        <input className="input" type="datetime-local" aria-label={label} max={max} value={value} onChange={(e) => onChange(e.target.value)} />
+        <button className="btn small-btn" disabled={busy || !iso} onClick={() => iso && onSave(iso)}>
+          {t('Save', 'Opslaan')}
+        </button>
+      </div>
+      {hint && <div className="faint small">{hint}</div>}
+    </div>
   );
 }

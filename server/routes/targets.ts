@@ -31,7 +31,7 @@ export async function targetRoutes(app: FastifyInstance) {
     return { entries: await deleteBodyWeight(id) };
   });
 
-  // Fasting: one fast runs at a time; a start or end can be set back up to 72 hours.
+  // Fasting: one fast runs at a time; a start or end can be set back up to 72 hours, an end planned up to 72 hours ahead.
   app.get('/api/fasting', async () => getFasting());
   app.post('/api/fasting/start', async (req) => startFast(req.body));
   app.put('/api/fasting/current', async (req) => changeFast(req.body));

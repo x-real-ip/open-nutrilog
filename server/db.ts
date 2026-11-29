@@ -261,6 +261,10 @@ const migrations: string[] = [
   CREATE UNIQUE INDEX idx_fasts_running ON fasts ((true)) WHERE ended_at IS NULL;
   CREATE INDEX idx_fasts_started ON fasts(started_at);
   `,
+  // 10: a running fast can have a planned end; once that time has passed the fast ends at it.
+  `
+  ALTER TABLE fasts ADD COLUMN IF NOT EXISTS planned_end_at timestamptz;
+  `,
 ];
 
 let pool: pg.Pool | null = null;
