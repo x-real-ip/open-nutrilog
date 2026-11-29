@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { Language, Phase, PicnicStatus, Profile, Sex } from '@shared/types.ts';
+import type { Language, Meal, Phase, PicnicStatus, Profile, Sex } from '@shared/types.ts';
 import { api } from '../api.ts';
 import { useInfo, useRefreshInfo, useSetLanguage } from '../App.tsx';
 import { FAST_GOALS } from '../components/FastingCard.tsx';
+import { WeighInImportSheet } from '../components/WeighInImportSheet.tsx';
 import { ErrorState, Loading, toast, useLoad } from '../components/ui.tsx';
 import { disableNotifications, enableNotifications, notificationsOn, pushSupport } from '../notifications.ts';
 import { parseNumber } from '../food.ts';
@@ -72,11 +73,10 @@ function NumberField({ label, value, onChange, suffix, digits = 1 }: { label: st
 }
 
 /** Notifications on this device, and the times of the reminders (saved with the profile). */
-function RemindersSection({ value, onChange }: { value: ProfileInput['reminders']; onChange: (r: ProfileInput['reminders']) => void }) {
+function RemindersSection({ meals, value, onChange }: { meals: Meal[]; value: ProfileInput['reminders']; onChange: (r: ProfileInput['reminders']) => void }) {
   const support = pushSupport();
   const [on, setOn] = useState(notificationsOn());
   const [busy, setBusy] = useState(false);
-  const meals = useLoad(() => api.meals().then((r) => r.meals.filter((m) => !m.hidden)));
 
   const toggle = async () => {
     setBusy(true);
@@ -140,7 +140,7 @@ function RemindersSection({ value, onChange }: { value: ProfileInput['reminders'
         </p>
       )}
       <div className="grid-2">
-        {(meals.data ?? []).map((m) => (
+        {meals.map((m) => (
           <label key={m.id} className="field">
             <span>{m.name}</span>
             <input className="input" type="time" value={mealTime(m.id)} onChange={(e) => setMealTime(m.id, e.target.value)} />
@@ -159,23 +159,26 @@ function RemindersSection({ value, onChange }: { value: ProfileInput['reminders'
   );
 }
 
-/** Which meals the diary shows. Saved right away, like hiding a meal from its menu in the diary. */
-function MealsSection() {
-  const { data, setData } = useLoad(() => api.meals().then((r) => r.meals));
+/**
+ * Which meals the diary shows, plus adding and deleting them. Saved right away, like hiding a meal from its menu in the
+ * diary. A meal with logged items can only be hidden; the server says so.
+ */
+function MealsSection({ meals, setMeals, onDeleted }: { meals: Meal[]; setMeals: (m: Meal[]) => void; onDeleted: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
-  if (!data) return null;
-  const shown = data.filter((m) => !m.hidden).length;
+  const shown = meals.filter((m) => !m.hidden).length;
 
-  const toggle = async (id: number, name: string, hidden: boolean) => {
-    const before = data;
+  const change = async (fn: () => Promise<{ meals: Meal[] }>, optimistic?: Meal[]) => {
+    const before = meals;
     // Show the change right away; put it back if the server refuses.
-    setData(data.map((m) => (m.id === id ? { ...m, hidden } : m)));
+    if (optimistic) setMeals(optimistic);
     setBusy(true);
     try {
-      setData((await api.updateMeal(id, name, hidden)).meals);
+      setMeals((await fn()).meals);
+      return true;
     } catch (e) {
-      setData(before);
+      setMeals(before);
       toast((e as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -183,41 +186,53 @@ function MealsSection() {
 
   const add = async () => {
     const name = prompt(t('Name of the new meal', 'Naam van de nieuwe maaltijd'))?.trim();
-    if (!name) return;
-    try {
-      setData((await api.addMeal(name)).meals);
-    } catch (e) {
-      toast((e as Error).message);
+    if (name) await change(() => api.addMeal(name));
+  };
+
+  const remove = async (m: Meal) => {
+    if (!confirm(t(`Delete “${m.name}”?`, `“${m.name}” verwijderen?`))) return;
+    if (await change(() => api.deleteMeal(m.id))) {
+      await onDeleted();
+      toast(t('Meal deleted', 'Maaltijd verwijderd'));
     }
   };
 
   return (
-    <section className="section stack" aria-label={t('Meals', 'Maaltijden')}>
-      <h2>{t('Meals', 'Maaltijden')}</h2>
+    <div className="stack">
       <div className="list">
-        {data.map((m) => (
-          <label key={m.id} className="list-row">
-            <input
-              type="checkbox"
-              checked={!m.hidden}
-              // At least one meal stays, or there is nowhere to log.
-              disabled={busy || (!m.hidden && shown === 1)}
-              onChange={(e) => void toggle(m.id, m.name, !e.target.checked)}
-            />
-            <span className="grow">{m.name}</span>
-          </label>
+        {meals.map((m) => (
+          <div key={m.id} className="list-row">
+            <label className="row grow" style={{ gap: 12 }}>
+              <input
+                type="checkbox"
+                checked={!m.hidden}
+                // At least one meal stays, or there is nowhere to log.
+                disabled={busy || (!m.hidden && shown === 1)}
+                onChange={(e) =>
+                  void change(
+                    () => api.updateMeal(m.id, m.name, !e.target.checked),
+                    meals.map((x) => (x.id === m.id ? { ...x, hidden: !e.target.checked } : x)),
+                  )
+                }
+              />
+              <span className="grow">{m.name}</span>
+            </label>
+            <button type="button" className="link-btn small" disabled={busy} onClick={() => void remove(m)} aria-label={t(`Delete ${m.name}`, `${m.name} verwijderen`)}>
+              {t('Delete', 'Verwijderen')}
+            </button>
+          </div>
         ))}
       </div>
-      <button type="button" className="link-btn" onClick={() => void add()}>
+      <button type="button" className="link-btn" style={{ justifySelf: 'start' }} onClick={() => void add()}>
         {t('Add a meal', 'Maaltijd toevoegen')}
       </button>
       <p className="faint small" style={{ margin: 0 }}>
         {t(
-          'The diary shows the meals that are ticked. A hidden meal with something logged on a day still shows on that day. Rename a meal from its menu in the diary.',
-          'Het dagboek toont de aangevinkte maaltijden. Een verborgen maaltijd waarin die dag iets gelogd is, blijft op die dag zichtbaar. Een maaltijd hernoem je via het menu ervan in het dagboek.',
+          'The diary shows the meals that are ticked. A hidden meal with something logged on a day still shows on that day. A meal with logged items can be hidden, not deleted. Rename a meal from its menu in the diary. For foods you often eat together, use a saved meal (Add food → Saved meals).',
+          'Het dagboek toont de aangevinkte maaltijden. Een verborgen maaltijd waarin die dag iets gelogd is, blijft op die dag zichtbaar. Een maaltijd met gelogde items kun je verbergen, niet verwijderen. Een maaltijd hernoem je via het menu ervan in het dagboek. Voor producten die je vaak samen eet, gebruik je een vaste maaltijd (Eten toevoegen → Vaste maaltijden).',
         )}
       </p>
-    </section>
+    </div>
   );
 }
 
@@ -233,7 +248,9 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
   const info = useInfo();
   const refreshInfo = useRefreshInfo();
   const setLanguage = useSetLanguage();
-  const meals = useLoad(() => api.meals().then((r) => r.meals.filter((m) => !m.hidden)));
+  const meals = useLoad(() => api.meals().then((r) => r.meals));
+  const shownMeals = (meals.data ?? []).filter((m) => !m.hidden);
+  const [importing, setImporting] = useState(false);
   const [p, setP] = useState<ProfileInput>(() => (data.profile ? input(data.profile) : { ...data.defaults, language: getLang() }));
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -245,6 +262,13 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
   }, [saved]);
 
   const set = <K extends keyof ProfileInput>(k: K, v: ProfileInput[K]) => setP((cur) => ({ ...cur, [k]: v }));
+  // Unsaved changes keep the save button in view while you scroll.
+  const dirty = !!saved && JSON.stringify({ ...p, language: saved.language }) !== JSON.stringify(input(saved));
+  /** A deleted meal leaves the split (the server scales the rest back to 100 %) and the reminders; take both over. */
+  const mealDeleted = async () => {
+    const { profile } = await api.profile();
+    if (profile) setP((cur) => ({ ...cur, mealShares: profile.mealShares, reminders: { ...cur.reminders, meals: profile.reminders.meals } }));
+  };
 
   // The language applies right away. An existing profile saves just that field (other edits are not
   // saved by it); a new profile only switches the screen until the form is saved.
@@ -271,7 +295,7 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
     }));
   /** A usual split: breakfast a quarter, lunch and dinner the most, snacks the rest; else equal parts. */
   const suggestShares = () => {
-    const list = meals.data ?? [];
+    const list = shownMeals;
     const usual = list.length === 4 ? [25, 35, 30, 10] : list.map((_, i) => Math.floor(100 / list.length) + (i < 100 % list.length ? 1 : 0));
     set('mealShares', list.map((m, i) => ({ mealId: m.id, pct: usual[i] })));
   };
@@ -305,6 +329,52 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
   };
   const perWeekKg = (rate: number) => (p.weightKg ? ` · ${kg((rate / 100) * p.weightKg)} kg` : '');
 
+  /** Language, start page and time zone: first when setting up (the language most of all), else at the end. */
+  const appSection = (
+        <section className="section stack" aria-label={t('App', 'App')}>
+          <h2>{t('App', 'App')}</h2>
+          <div className="field">
+            <span>{t('Language', 'Taal')}</span>
+            <div className="seg">
+              {LANGUAGES.map((l) => (
+                <button key={l.id} type="button" lang={l.id} aria-pressed={getLang() === l.id} onClick={() => void chooseLanguage(l.id)}>
+                  {l.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="field">
+            <span>{t('Open the app on', 'App openen op')}</span>
+            <div className="seg">
+              <button type="button" aria-pressed={p.startPage === 'diary'} onClick={() => set('startPage', 'diary')}>
+                {t('Diary', 'Dagboek')}
+              </button>
+              <button type="button" aria-pressed={p.startPage === 'today'} onClick={() => set('startPage', 'today')}>
+                {t('Today', 'Vandaag')}
+              </button>
+            </div>
+          </div>
+          <label className="field">
+            <span>{t('Time zone', 'Tijdzone')}</span>
+            <input
+              className="input"
+              value={p.timeZone}
+              placeholder={info.timeZone}
+              maxLength={64}
+              autoCapitalize="off"
+              spellCheck={false}
+              onChange={(e) => set('timeZone', e.target.value.trim())}
+            />
+          </label>
+          <p className="faint small" style={{ margin: 0 }}>
+            {t(
+              `A day in the diary runs from midnight to midnight in this zone. Empty means the server default (${info.timeZone}).`,
+              `Een dag in het dagboek loopt van middernacht tot middernacht in deze zone. Leeg betekent de standaard van de server (${info.timeZone}).`,
+            )}
+          </p>
+        </section>
+  );
+
   return (
     <main className="page">
       <div className="page-head">
@@ -318,32 +388,10 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
           )}
         </p>
       )}
+      {isNew && appSection}
 
-      <section className="section stack">
-        <div className="field">
-          <span>{t('Language', 'Taal')}</span>
-          <div className="seg">
-            {LANGUAGES.map((l) => (
-              <button key={l.id} type="button" lang={l.id} aria-pressed={getLang() === l.id} onClick={() => void chooseLanguage(l.id)}>
-                {l.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="field">
-          <span>{t('Open the app on', 'App openen op')}</span>
-          <div className="seg">
-            <button type="button" aria-pressed={p.startPage === 'diary'} onClick={() => set('startPage', 'diary')}>
-              {t('Diary', 'Dagboek')}
-            </button>
-            <button type="button" aria-pressed={p.startPage === 'today'} onClick={() => set('startPage', 'today')}>
-              {t('Today', 'Vandaag')}
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <section className="section stack">
+      {/* You: what the energy formula needs, and your weigh-ins. */}
+      <section className="section stack" aria-label={t('About you', 'Over jou')}>
         <h2>{t('About you', 'Over jou')}</h2>
         <label className="field">
           <span>{t('Name', 'Naam')}</span>
@@ -370,29 +418,15 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
             'Je gewicht volgt je laatste weging (Voortgang); als je het hier aanpast, wordt het ook als weging van vandaag opgeslagen.',
           )}
         </p>
+        {!isNew && (
+          <button type="button" className="link-btn small" style={{ justifySelf: 'start' }} onClick={() => setImporting(true)}>
+            {t('Import weigh-ins (FatSecret, CSV)…', 'Wegingen importeren (FatSecret, CSV)…')}
+          </button>
+        )}
       </section>
 
-      <StrengthSection />
-
-      <section className="section stack">
-        <h2>{t('Activity outside training', 'Activiteit buiten training')}</h2>
-        <div className="list" role="radiogroup" aria-label={t('Activity outside training', 'Activiteit buiten training')}>
-          {NEAT().map((o) => (
-            <button key={o.value} className="list-row" role="radio" aria-checked={p.neat === o.value} onClick={() => set('neat', o.value)}>
-              <div className="grow">
-                <div className="title">{o.label}</div>
-                <div className="sub">{o.sub}</div>
-              </div>
-              <span className={`radio${p.neat === o.value ? ' on' : ''}`} aria-hidden="true" />
-            </button>
-          ))}
-        </div>
-        <p className="faint small" style={{ margin: 0 }}>
-          {t('Training is not part of this; it is added on training days.', 'Training hoort hier niet bij; die komt erbij op trainingsdagen.')}
-        </p>
-      </section>
-
-      <section className="section stack">
+      {/* Your target: the goal, what you do besides training, and how the week is spread. */}
+      <section className="section stack" aria-label={t('Goal', 'Doel')}>
         <h2>{t('Goal', 'Doel')}</h2>
         <div className="seg">
           {(['cut', 'maintain', 'bulk'] as Phase[]).map((ph) => (
@@ -455,6 +489,28 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
             </p>
           </>
         )}
+      </section>
+
+      <section className="section stack" aria-label={t('Activity outside training', 'Activiteit buiten training')}>
+        <h2>{t('Activity outside training', 'Activiteit buiten training')}</h2>
+        <div className="list" role="radiogroup" aria-label={t('Activity outside training', 'Activiteit buiten training')}>
+          {NEAT().map((o) => (
+            <button key={o.value} className="list-row" role="radio" aria-checked={p.neat === o.value} onClick={() => set('neat', o.value)}>
+              <div className="grow">
+                <div className="title">{o.label}</div>
+                <div className="sub">{o.sub}</div>
+              </div>
+              <span className={`radio${p.neat === o.value ? ' on' : ''}`} aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+        <p className="faint small" style={{ margin: 0 }}>
+          {t('Training is not part of this; it is added on training days.', 'Training hoort hier niet bij; die komt erbij op trainingsdagen.')}
+        </p>
+      </section>
+
+      <section className="section stack" aria-label={t('Over the week', 'Over de week')}>
+        <h2>{t('Over the week', 'Over de week')}</h2>
         <label className="row" style={{ gap: 12 }}>
           <input type="checkbox" checked={p.weekAverage} onChange={(e) => set('weekAverage', e.target.checked)} />
           <span>{t('Weekly average: make up for eating more or less on the days left in the week', 'Weekgemiddelde: meer of minder eten verrekenen met de resterende dagen van de week')}</span>
@@ -462,17 +518,11 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
         {p.weekAverage && (
           <p className="faint small" style={{ margin: 0 }}>
             {t(
-              'Eat 600 kcal more on Monday, and the six days after get 100 kcal less each; eat less, and they get more. Only days you logged completely count, at most 300 kcal a day either way, and every Monday starts fresh. Today shows when it applies.',
-              'Eet je maandag 600 kcal meer, dan krijgen de zes dagen erna elk 100 kcal minder; eet je minder, dan krijgen ze meer. Alleen volledig gelogde dagen tellen, maximaal 300 kcal per dag omhoog of omlaag, en elke maandag begint opnieuw. Vandaag laat zien wanneer het meetelt.',
+              'Eat 600 kcal more on Monday, and the six days after get 100 kcal less each; eat less, and they get more. Only days you logged completely count, at most 300 kcal a day either way. Every Monday starts fresh, so what you eat on Sunday is not made up for. Today shows when it applies.',
+              'Eet je maandag 600 kcal meer, dan krijgen de zes dagen erna elk 100 kcal minder; eet je minder, dan krijgen ze meer. Alleen volledig gelogde dagen tellen, maximaal 300 kcal per dag omhoog of omlaag. Elke maandag begint opnieuw, dus wat je op zondag meer of minder eet, wordt niet verrekend. Vandaag laat zien wanneer het meetelt.',
             )}
           </p>
         )}
-      </section>
-
-      {!isNew && <MealsSection />}
-
-      <section className="section stack" aria-label={t('Over the week', 'Over de week')}>
-        <h2>{t('Over the week', 'Over de week')}</h2>
         <div className="field">
           <span>{t('Higher days', 'Hogere dagen')}</span>
           <div className="chips wrap">
@@ -503,32 +553,7 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
         </p>
       </section>
 
-      <section className="section stack" aria-label={t('Per meal', 'Per maaltijd')}>
-        <div className="spread">
-          <h2>{t('Per meal', 'Per maaltijd')}</h2>
-          {p.mealShares.length > 0 ? (
-            <button type="button" className="link-btn" onClick={() => set('mealShares', [])}>
-              {t('Clear', 'Wissen')}
-            </button>
-          ) : (
-            <button type="button" className="link-btn" onClick={suggestShares}>
-              {t('Use a usual split', 'Gebruikelijke verdeling')}
-            </button>
-          )}
-        </div>
-        <div className="grid-2">
-          {(meals.data ?? []).map((m) => (
-            <NumberField key={m.id} label={m.name} suffix="%" digits={0} value={shareOf(m.id)} onChange={(v) => setShare(m.id, v)} />
-          ))}
-        </div>
-        <p className={`small ${p.mealShares.length && sharesTotal !== 100 ? 'error' : 'faint'}`} style={{ margin: 0 }}>
-          {p.mealShares.length
-            ? t(`Total ${sharesTotal} % (has to be 100 %). The diary then shows a target per meal.`, `Totaal ${sharesTotal} % (moet 100 % zijn). Het dagboek toont dan een doel per maaltijd.`)
-            : t('Optional: split your day’s target over the meals, and the diary shows a target per meal.', 'Optioneel: verdeel je dagdoel over de maaltijden, dan toont het dagboek een doel per maaltijd.')}
-        </p>
-      </section>
-
-      <section className="section stack">
+      <section className="section stack" aria-label={t('Training', 'Training')}>
         <h2>{t('Training', 'Training')}</h2>
         <div className="grid-2">
           <NumberField label={t('Usual training length', 'Gebruikelijke trainingsduur')} suffix="min" value={p.trainingMinutes} digits={0} onChange={(v) => set('trainingMinutes', Math.round(v ?? 60))} />
@@ -554,9 +579,40 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
             'De gebruikelijke duur telt als je een dag als trainingsdag markeert voordat je traint. Krachttraining is ongeveer MET 5.',
           )}
         </p>
+        <StrengthStatus />
       </section>
 
-      {!isNew && <RemindersSection value={p.reminders} onChange={(r) => set('reminders', r)} />}
+      {/* The diary: its meals, a target per meal, reminders and fasting. */}
+      <section className="section stack" aria-label={t('Meals', 'Maaltijden')}>
+        <h2>{t('Meals', 'Maaltijden')}</h2>
+        {!isNew && meals.data && <MealsSection meals={meals.data} setMeals={meals.setData} onDeleted={mealDeleted} />}
+        <section className="stack" aria-label={t('Per meal', 'Per maaltijd')}>
+        <div className="spread">
+          <h3>{t('Target per meal', 'Doel per maaltijd')}</h3>
+          {p.mealShares.length > 0 ? (
+            <button type="button" className="link-btn" onClick={() => set('mealShares', [])}>
+              {t('Clear', 'Wissen')}
+            </button>
+          ) : (
+            <button type="button" className="link-btn" onClick={suggestShares}>
+              {t('Use a usual split', 'Gebruikelijke verdeling')}
+            </button>
+          )}
+        </div>
+        <div className="grid-2">
+          {shownMeals.map((m) => (
+            <NumberField key={m.id} label={m.name} suffix="%" digits={0} value={shareOf(m.id)} onChange={(v) => setShare(m.id, v)} />
+          ))}
+        </div>
+        <p className={`small ${p.mealShares.length && sharesTotal !== 100 ? 'error' : 'faint'}`} style={{ margin: 0 }}>
+          {p.mealShares.length
+            ? t(`Total ${sharesTotal} % (has to be 100 %). The diary then shows a target per meal.`, `Totaal ${sharesTotal} % (moet 100 % zijn). Het dagboek toont dan een doel per maaltijd.`)
+            : t('Optional: split your day’s target over the meals, and the diary shows a target per meal.', 'Optioneel: verdeel je dagdoel over de maaltijden, dan toont het dagboek een doel per maaltijd.')}
+        </p>
+        </section>
+      </section>
+
+      {!isNew && <RemindersSection meals={shownMeals} value={p.reminders} onChange={(r) => set('reminders', r)} />}
 
       <section className="section stack" aria-label={t('Fasting', 'Vasten')}>
         <h2>{t('Fasting', 'Vasten')}</h2>
@@ -581,75 +637,57 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
         </p>
       </section>
 
-      <section className="section stack">
-        <label className="field">
-          <span>{t('Time zone', 'Tijdzone')}</span>
-          <input
-            className="input"
-            value={p.timeZone}
-            placeholder={info.timeZone}
-            maxLength={64}
-            autoCapitalize="off"
-            spellCheck={false}
-            onChange={(e) => set('timeZone', e.target.value.trim())}
-          />
-        </label>
-        <p className="faint small" style={{ margin: 0 }}>
-          {t(
-            `A day in the diary runs from midnight to midnight in this zone. Empty means the server default (${info.timeZone}).`,
-            `Een dag in het dagboek loopt van middernacht tot middernacht in deze zone. Leeg betekent de standaard van de server (${info.timeZone}).`,
-          )}
-        </p>
-      </section>
+      {!isNew && appSection}
 
-      <section className="section stack">
+      <section className={`section stack save-bar${dirty ? ' dirty' : ''}`}>
         {formError && <p className="error">{formError}</p>}
+        {dirty && <p className="small muted" style={{ margin: 0 }}>{t('You have unsaved changes.', 'Je hebt niet-opgeslagen wijzigingen.')}</p>}
         <button className="btn primary big block" disabled={saving} onClick={() => void save()}>
           {t('Save', 'Opslaan')}
         </button>
-        {saved && (
-          <Link className="btn block" to="/targets">
-            {t('How your target is built', 'Hoe je doel is opgebouwd')}
-          </Link>
-        )}
       </section>
+      {saved && (
+        <Link className="btn block" style={{ marginTop: 10 }} to="/targets">
+          {t('How your target is built', 'Hoe je doel is opgebouwd')}
+        </Link>
+      )}
 
+      {/* Links with other apps, your data and the app itself: saved right away, apart from the form above. */}
       <PicnicSection />
       <DataSection />
       <AboutSection />
+      <WeighInImportSheet open={importing} onClose={() => setImporting(false)} onDone={reload} />
     </main>
   );
 }
 
 /**
- * The link with Open Strength: its status. Data goes one way: your weigh-ins and nutrition go there, only your
- * workouts come here. Loaded after the page, never blocking it.
+ * The link with Open Strength, shown with training: its status. Data goes one way: your weigh-ins and nutrition go
+ * there, only your workouts come here. Loaded after the page, never blocking it.
  */
-function StrengthSection() {
+function StrengthStatus() {
   const { data } = useLoad(() => api.linkedStrength().catch(() => null));
   if (!data) return null;
   return (
-    <section className="section stack" aria-label="Open Strength">
-      <h2>Open Strength</h2>
-      <div className="panel small stack" style={{ gap: 6 }}>
-        <div>
-          {data.status === 'ok'
-            ? t('Linked: workouts count on training days.', 'Gekoppeld: trainingen tellen mee op trainingsdagen.')
-            : data.status === 'unreachable'
-              ? t('Open Strength is not reachable right now; mark training days yourself.', 'Open Strength is nu niet bereikbaar; markeer trainingsdagen zelf.')
-              : t('Not linked. Mark training days yourself on Today.', 'Niet gekoppeld. Markeer trainingsdagen zelf op Vandaag.')}
-        </div>
-        {data.status !== 'off' && (
-          <div className="faint">
-            {t(
-              'Your weight and nutrition go from here to Open Strength; only your workouts come back. Weigh yourself here.',
-              'Je gewicht en voeding gaan van hier naar Open Strength; alleen je trainingen komen terug. Weeg je hier.',
-            )}
-          </div>
-        )}
-        {data.pendingWeights > 0 && <div className="faint">{t(`${data.pendingWeights} weigh-ins waiting to be sent.`, `${data.pendingWeights} wegingen wachten om verstuurd te worden.`)}</div>}
+    <div className="panel small stack" style={{ gap: 6 }} aria-label="Open Strength" role="region">
+      <strong>Open Strength</strong>
+      <div>
+        {data.status === 'ok'
+          ? t('Linked: workouts count on training days.', 'Gekoppeld: trainingen tellen mee op trainingsdagen.')
+          : data.status === 'unreachable'
+            ? t('Open Strength is not reachable right now; mark training days yourself.', 'Open Strength is nu niet bereikbaar; markeer trainingsdagen zelf.')
+            : t('Not linked. Mark training days yourself on Today.', 'Niet gekoppeld. Markeer trainingsdagen zelf op Vandaag.')}
       </div>
-    </section>
+      {data.status !== 'off' && (
+        <div className="faint">
+          {t(
+            'Your weight and nutrition go from here to Open Strength; only your workouts come back. Weigh yourself here.',
+            'Je gewicht en voeding gaan van hier naar Open Strength; alleen je trainingen komen terug. Weeg je hier.',
+          )}
+        </div>
+      )}
+      {data.pendingWeights > 0 && <div className="faint">{t(`${data.pendingWeights} weigh-ins waiting to be sent.`, `${data.pendingWeights} wegingen wachten om verstuurd te worden.`)}</div>}
+    </div>
   );
 }
 

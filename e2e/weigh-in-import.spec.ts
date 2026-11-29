@@ -30,7 +30,7 @@ for (const lang of ['en', 'nl'] as const) {
     const dmy = (d: string) => `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`;
     const pasted = [`Date\tWeight\tChange`, `${a}\t84.2 kg\t`, `${dmy(b)}\t83,1 kg\t-1,1 kg`, `${c} 81.9 kg BMI 25.3`, 'some other line 12'].join('\n');
 
-    await page.goto('/progress');
+    await page.goto('/profile');
     await page.getByRole('button', { name: T('Import weigh-ins (FatSecret, CSV)…', 'Wegingen importeren (FatSecret, CSV)…') }).click();
     const sheet = page.getByRole('dialog');
     await sheet.getByLabel(T('Weight history', 'Gewichtsgeschiedenis'), { exact: true }).fill(pasted);
@@ -45,6 +45,10 @@ for (const lang of ['en', 'nl'] as const) {
       [b, 83.1],
       [c, 81.9],
     ]);
+    // The profile's weight follows the latest weigh-in.
+    await expect(page.getByLabel(T('Weight (kg)', 'Gewicht (kg)'), { exact: true })).toHaveValue(T('81.9', '81,9'));
+
+    await page.goto('/progress');
     const weight = page.getByRole('region', { name: T('Body weight', 'Lichaamsgewicht') });
     await expect(weight).toContainText(T('81.9 kg', '81,9 kg'));
     await expect(weight.getByRole('img', { name: T('Weight', 'Gewicht'), exact: true })).toBeVisible();

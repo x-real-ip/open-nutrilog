@@ -1633,3 +1633,23 @@ body:has(.select-bar) .toast {
   font-size: 14px;
   white-space: nowrap;
 }
+
+/* Profile: with unsaved changes the save button stays in view above the bottom navigation. */
+.save-bar.dirty {
+  position: sticky;
+  bottom: calc(var(--nav-h) + var(--safe-b) + 8px);
+  z-index: 5;
+  padding: 10px;
+  margin-left: -10px;
+  margin-right: -10px;
+  border-radius: var(--r-panel);
+  background: color-mix(in srgb, var(--floor) 94%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 0 0 1px var(--rule);
+}
+
+@media (min-width: 900px) {
+  .with-nav .save-bar.dirty {
+    bottom: 16px;
+  }
+}

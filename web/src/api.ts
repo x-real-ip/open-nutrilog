@@ -86,6 +86,7 @@ export const api = {
   meals: () => request<{ meals: Meal[] }>('GET', '/api/meals'),
   addMeal: (name: string) => request<{ meals: Meal[] }>('POST', '/api/meals', { name }),
   updateMeal: (id: number, name: string, hidden: boolean) => request<{ meals: Meal[] }>('PUT', `/api/meals/${id}`, { name, hidden }),
+  deleteMeal: (id: number) => request<{ meals: Meal[] }>('DELETE', `/api/meals/${id}`),
 
   day: (day: string) => request<DiaryDay>('GET', `/api/diary/${day}`),
   copy: (body: { from: string; to?: string; days?: string[]; mealId?: number | null; entryIds?: string[]; toMealId?: number | null }) =>

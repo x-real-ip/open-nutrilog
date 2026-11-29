@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { langOf, UserError } from '../i18n.ts';
 import { copyEntries, deleteEntries, deleteEntry, getDay, moveEntries, putEntry } from '../services/diary.ts';
 import { today } from '../services/days.ts';
-import { addMeal, listMeals, updateMeal } from '../services/meals.ts';
+import { addMeal, deleteMeal, listMeals, updateMeal } from '../services/meals.ts';
 import { createSavedMeal, deleteSavedMeal, listSavedMeals, updateSavedMeal } from '../services/savedMeals.ts';
 import {
   createProduct,
@@ -94,6 +94,10 @@ export async function foodRoutes(app: FastifyInstance) {
   app.put('/api/meals/:id', async (req) => {
     const { id } = idParam.parse(req.params);
     return { meals: await updateMeal(id, req.body, (await context()).lang) };
+  });
+  app.delete('/api/meals/:id', async (req) => {
+    const { id } = idParam.parse(req.params);
+    return { meals: await deleteMeal(id, (await context()).lang) };
   });
 
   // ---------- Saved meals ----------
