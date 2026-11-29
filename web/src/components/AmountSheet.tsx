@@ -4,7 +4,8 @@ import type { DiaryEntry, EntryInput, Meal, Product } from '@shared/types.ts';
 import { quantityOf, scale, type EntryUnit } from '@shared/nutrition.ts';
 import { api, newId, removeEntry, saveEntry } from '../api.ts';
 import { amountLabel, macroLine, parseNumber, previewEntry, sourceNote } from '../food.ts';
-import { kcal, kj, num } from '../format.ts';
+import { useInfo } from '../App.tsx';
+import { kcal, kj, loggedForNote, num } from '../format.ts';
 import { t } from '../i18n.ts';
 import { SourceBadge } from './AddFoodSheet.tsx';
 import { IconBan, IconStar } from './Icons.tsx';
@@ -48,6 +49,7 @@ export function AmountSheet({
   const [choice, setChoice] = useState<Choice>(() => initialChoice(initialProduct, entry));
   const [text, setText] = useState('');
   const [meal, setMeal] = useState(mealId);
+  const { today } = useInfo();
 
   useEffect(() => {
     if (!open) return;
@@ -95,6 +97,8 @@ export function AmountSheet({
     const id = entry?.id ?? newId();
     const preview = product ? previewEntry(id, input, product, entry?.createdAt) : { ...entry!, ...input, quantity, nutrients: nutrients! };
     await saveEntry(input, preview);
+    const note = entry ? null : loggedForNote(day, today);
+    if (note) toast(note);
     onClose();
   };
 

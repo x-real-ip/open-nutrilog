@@ -999,6 +999,35 @@ details.why summary::-webkit-details-marker {
   line-height: 1.1;
 }
 
+/* Which day you are logging for: today a soft green tint, a day ahead a soft yellow one, a day gone by none. */
+.day-sub {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 12px;
+  margin: -8px 0 10px;
+  font-size: 13px;
+  color: var(--chalk-3);
+}
+
+.day-today .day-sub .when {
+  color: var(--plate-green);
+}
+
+.day-future .day-sub .when {
+  color: var(--plate-yellow);
+}
+
+.day-today .day-total {
+  background: color-mix(in srgb, var(--plate-green) 9%, var(--deck));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--plate-green) 30%, transparent);
+}
+
+.day-future .day-total {
+  background: color-mix(in srgb, var(--plate-yellow) 8%, var(--deck));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--plate-yellow) 28%, transparent);
+}
+
 /* The day's target next to what was eaten: there, but quiet. */
 .day-total .of-goal {
   font-size: 0.55em;
