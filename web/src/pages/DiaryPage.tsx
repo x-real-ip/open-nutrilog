@@ -14,6 +14,7 @@ import { MealAiSheet } from '../components/MealAiSheet.tsx';
 import { MealSheet } from '../components/MealSheet.tsx';
 import { ProductForm } from '../components/ProductForm.tsx';
 import { QuickAddSheet } from '../components/QuickAddSheet.tsx';
+import { MealSuggestionsStrip } from '../components/Suggestions.tsx';
 import { ErrorState, Loading, toast, useLoad } from '../components/ui.tsx';
 import { amountLabel, macroLine } from '../food.ts';
 import { addDaysTo, dayInText, dayLabel, daysFromToday, kcal, longDate } from '../format.ts';
@@ -51,6 +52,8 @@ export default function DiaryPage() {
   const day = params.day && DAY.test(params.day) ? params.day : info.today;
   const { data, error, loading, reload } = useLoad(() => api.day(day), [day]);
   const goal = useLoad(() => api.target(day), [day]);
+  // Loaded apart from the day, so the diary never waits for it; a failure just shows no suggestions.
+  const suggestions = useLoad(() => api.suggestions(day).catch(() => null), [day]);
   const [sheet, setSheet] = useState<SheetState>(null);
   const [, setTick] = useState(0);
   /** The entries picked for a bulk action; null when not picking. */
@@ -258,6 +261,16 @@ export default function DiaryPage() {
                   </button>
                 ))}
               </div>
+            )}
+            {!selected && (
+              <MealSuggestionsStrip
+                key={`${day}:${meal.id}`}
+                day={day}
+                mealId={meal.id}
+                mealName={meal.name}
+                items={suggestions.data?.meals.find((m) => m.mealId === meal.id)?.items ?? []}
+                entries={view.entries}
+              />
             )}
             {!selected && (
               <button className="btn add-food" onClick={() => setSheet({ kind: 'add', mealId: meal.id })}>
