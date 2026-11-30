@@ -26,7 +26,9 @@ import type {
   ProgressResponse,
   Recipe,
   RecipeInput,
+  MealSuggestions,
   SavedMeal,
+  SavedMealItem,
   SourcesInfo,
   TargetResponse,
   WeekReport,
@@ -95,6 +97,7 @@ export const api = {
   deleteEntries: (body: { entryIds: string[]; later?: { until: string | null } | null; dryRun?: boolean }) =>
     request<{ deleted: number; later: number }>('POST', '/api/diary/delete', body),
 
+  suggestions: (day: string) => request<{ day: string; meals: MealSuggestions[] }>('GET', `/api/suggestions/${day}`),
   savedMeals: () => request<{ savedMeals: SavedMeal[] }>('GET', '/api/saved-meals'),
   createSavedMeal: (name: string, entryIds: string[]) => request<{ savedMeal: SavedMeal }>('POST', '/api/saved-meals', { name, entryIds }),
   updateSavedMeal: (id: number, name: string, itemIds?: number[]) => request<{ savedMeal: SavedMeal }>('PUT', `/api/saved-meals/${id}`, { name, itemIds }),
@@ -260,11 +263,26 @@ export function saveEntry(input: EntryInput, preview: DiaryEntry): Promise<void>
 }
 
 /** Logs every food of a saved meal into a meal of a day, through the queue like any entry. */
-export async function logSavedMeal(meal: SavedMeal, day: string, mealId: number): Promise<void> {
+export function logSavedMeal(meal: SavedMeal, day: string, mealId: number): Promise<void> {
+  return logItems(meal.items, day, mealId);
+}
+
+/** Logs foods ready to log (a saved meal's, or suggestions) through the offline queue, in their order. */
+export async function logItems(items: Omit<SavedMealItem, 'id'>[], day: string, mealId: number): Promise<void> {
   const now = Date.now();
-  for (const [i, item] of meal.items.entries()) {
+  for (const [i, item] of items.entries()) {
     const input: EntryInput = { day, mealId, productId: item.productId, amount: item.amount, unit: item.unit, servingLabel: item.servingLabel, quick: item.quick };
-    const preview: DiaryEntry = { ...item, ...input, id: newId(), createdAt: new Date(now + i).toISOString() };
+    const preview: DiaryEntry = {
+      ...input,
+      id: newId(),
+      name: item.name,
+      brand: item.brand,
+      source: item.source,
+      quantity: item.quantity,
+      nutrients: item.nutrients,
+      aiEstimate: item.aiEstimate,
+      createdAt: new Date(now + i).toISOString(),
+    };
     await putPending({ kind: 'put', id: preview.id, input, preview });
   }
   notify();

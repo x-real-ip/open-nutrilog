@@ -102,6 +102,12 @@ approach and adapt it. There is no shared package between the two repos; copying
   saves it, and label photos are never kept.
 - The e2e tests run against `e2e/fake-ai.mjs`, never a real provider.
 
+## Suggestions
+
+- `services/suggestions.ts` finds what you usually eat per meal by counting the diary (`suggest()` is pure and
+  unit-tested); no AI and no stored model. Only days before the day (and never after today) count, so entries copied
+  ahead don't make a habit. The app filters out what is already logged that day, so a tap drops out at once.
+
 ## Picnic (optional, experimental)
 
 - Picnic has no official API; `services/picnic.ts` uses the unofficial `picnic-api` package behind the small `PicnicApi`

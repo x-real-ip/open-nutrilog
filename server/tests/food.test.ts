@@ -121,6 +121,27 @@ test('meals: delete one without logged items; one with items can only be hidden;
   assert.equal((await call('DELETE', '/api/meals/2')).status, 200, 'a hidden meal without items can go');
 });
 
+test('suggestions: what you usually eat in a meal, from the days before; days ahead and hidden products never count', async () => {
+  const today: string = (await call('GET', '/api/info')).body.today;
+  const shift = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const kwark = await product('Kwark');
+  const taart = await product('Taart');
+  const put = (day: string, productId: number, amount: number) =>
+    call('PUT', `/api/diary/entries/${crypto.randomUUID()}`, { day, mealId: 1, productId, amount, unit: 'g' });
+  for (let i = 1; i <= 4; i++) await put(shift(-i), kwark.id, 250);
+  // Copied ahead into the coming days: planned, not eaten, so no pattern.
+  for (let i = 1; i <= 4; i++) await put(shift(i), taart.id, 100);
+
+  let r = (await call('GET', `/api/suggestions/${today}`)).body;
+  assert.equal(r.day, today);
+  assert.deepEqual(r.meals.map((m: any) => [m.mealId, m.items.map((s: any) => [s.name, s.amount, s.days, s.of])]), [[1, [['Kwark', 250, 4, 4]]]]);
+
+  await call('PUT', `/api/products/${kwark.id}/preference`, { preference: 'hidden' });
+  r = (await call('GET', `/api/suggestions/${today}`)).body;
+  assert.deepEqual(r.meals, [], 'a hidden product is not suggested');
+  assert.equal((await call('GET', '/api/suggestions/not-a-day')).status, 400);
+});
+
 test('own products: create with servings, validation, edit in place, delete keeps logged values', async () => {
   const bad = await call('POST', '/api/products', { nameEn: '', nameNl: '', per100: per100(100, 1, 1, 1) });
   assert.equal(bad.status, 400, 'a name is required');

@@ -39,7 +39,7 @@ export const entryInputSchema = z
 
 const QUICK_NAME = loc('Quick add', 'Snel toevoegen');
 
-function toEntry(r: any, lang: Lang): DiaryEntry {
+export function toEntry(r: any, lang: Lang): DiaryEntry {
   return {
     id: r.id,
     day: r.day,

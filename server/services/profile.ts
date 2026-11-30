@@ -43,6 +43,8 @@ const fields = z.object({
   weekAverage: z.boolean().default(false),
   fasting: z.boolean().default(false),
   fastingGoalHours: z.number().int().min(1).max(72).default(16),
+  /** Suggest what you usually eat in a meal (from your own diary). */
+  suggestions: z.boolean().default(true),
   /** Higher days (1 = Monday … 7 = Sunday) with their extra energy; the other days give it back. */
   shiftDays: z
     .array(z.number().int().min(1).max(7))

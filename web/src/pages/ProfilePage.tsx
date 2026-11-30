@@ -586,6 +586,16 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
       <section className="section stack" aria-label={t('Meals', 'Maaltijden')}>
         <h2>{t('Meals', 'Maaltijden')}</h2>
         {!isNew && meals.data && <MealsSection meals={meals.data} setMeals={meals.setData} onDeleted={mealDeleted} />}
+        <label className="row" style={{ gap: 12 }}>
+          <input type="checkbox" checked={p.suggestions} onChange={(e) => set('suggestions', e.target.checked)} />
+          <span>{t('Suggest what I usually eat in a meal', 'Suggesties tonen van wat ik vaak eet bij een maaltijd')}</span>
+        </label>
+        <p className="faint small" style={{ margin: 0 }}>
+          {t(
+            'Found in your own diary of the last 6 weeks (no AI): foods you logged in a meal on at least 3 days and on a third of them, or on the same weekday for the last weeks, with the amount you usually take. Tap one in the diary to log it.',
+            'Gevonden in je eigen dagboek van de laatste 6 weken (zonder AI): producten die je bij een maaltijd op minstens 3 dagen en een derde van die dagen logde, of de laatste weken op dezelfde weekdag, met de hoeveelheid die je meestal neemt. Tik er een aan in het dagboek om hem te loggen.',
+          )}
+        </p>
         <section className="stack" aria-label={t('Per meal', 'Per maaltijd')}>
         <div className="spread">
           <h3>{t('Target per meal', 'Doel per maaltijd')}</h3>

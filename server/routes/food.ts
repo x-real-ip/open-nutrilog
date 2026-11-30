@@ -17,6 +17,7 @@ import {
   updateProduct,
 } from '../services/products.ts';
 import { getRecipe, saveRecipe } from '../services/recipes.ts';
+import { suggestionsFor } from '../services/suggestions.ts';
 import { getProfile, timeZoneOf } from '../services/profile.ts';
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
@@ -98,6 +99,16 @@ export async function foodRoutes(app: FastifyInstance) {
   app.delete('/api/meals/:id', async (req) => {
     const { id } = idParam.parse(req.params);
     return { meals: await deleteMeal(id, (await context()).lang) };
+  });
+
+  // ---------- Suggestions ----------
+
+  // What you usually eat per meal, from your own diary of the 6 weeks before the day.
+  app.get('/api/suggestions/:day', async (req) => {
+    const { day } = z.object({ day: z.string() }).parse(req.params);
+    const profile = await getProfile();
+    if (profile && !profile.suggestions) return { day, meals: [] };
+    return suggestionsFor(day, today(timeZoneOf(profile)), langOf(profile));
   });
 
   // ---------- Saved meals ----------

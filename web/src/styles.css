@@ -1653,3 +1653,64 @@ body:has(.select-bar) .toast {
     bottom: 16px;
   }
 }
+
+/* Suggestions under a meal: what you usually eat there, one tap to log it. Quiet, so it never crowds the diary. */
+.suggest {
+  margin: 8px 0 6px;
+  padding: 8px 10px 10px;
+  border-radius: var(--r-control);
+  border: 1px dashed color-mix(in srgb, var(--data) 45%, var(--rule));
+  background: color-mix(in srgb, var(--data) 6%, transparent);
+}
+
+.suggest-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.suggest-head > span {
+  flex: 1;
+}
+
+.icon-btn.tiny {
+  width: 26px;
+  height: 26px;
+}
+
+.suggest-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.suggest-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: var(--deck);
+  color: var(--chalk);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.suggest-chip .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.suggest-chip .faint {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.suggest-chip:disabled {
+  opacity: 0.6;
+}

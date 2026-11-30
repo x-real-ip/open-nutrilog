@@ -46,6 +46,7 @@ export interface Profile {
   /** Show the fasting timer on Today, and the goal a new fast starts with. */
   fasting: boolean;
   fastingGoalHours: number;
+  suggestions: boolean;
   /** Higher days (1 = Monday … 7 = Sunday) that get `shiftKcal` more; the other days get less, so the week stays the same. */
   shiftDays: number[];
   shiftKcal: number;
@@ -210,6 +211,23 @@ export interface SavedMealItem extends Omit<EntryInput, 'day' | 'mealId'> {
   quantity: number;
   nutrients: Nutrients;
   aiEstimate: boolean;
+}
+
+/** A food you usually eat in a meal, with the amount you take most often, ready to log. */
+export interface Suggestion extends Omit<SavedMealItem, 'id'> {
+  /** The same food: `p:<product id>` or `q:<quick add name>`. */
+  key: string;
+  /** Logged in this meal on `days` of the `of` days the meal was logged (last 6 weeks). */
+  days: number;
+  of: number;
+  /** Set when it is mostly a weekday habit (1 = Monday … 7 = Sunday). */
+  weekday: number | null;
+  score: number;
+}
+
+export interface MealSuggestions {
+  mealId: number;
+  items: Suggestion[];
 }
 
 /** A fixed set of foods ("my breakfast") logged in one tap. */
