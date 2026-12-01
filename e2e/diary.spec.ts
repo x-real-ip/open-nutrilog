@@ -58,12 +58,13 @@ for (const lang of ['en', 'nl'] as const) {
     await expect(meal('Breakfast', 'Ontbijt').getByRole('button', { name: new RegExp(bread) })).toContainText(T('2 × 1 slice (70 g)', '2 × 1 snee (70 g)'));
     await expect(total).toContainText('168 kcal');
 
-    // Lunch: found by searching, 100 g.
+    // Lunch: found by searching; it starts at what was logged last time (two slices), then 100 g.
     await addTo('Lunch', 'Lunch');
     await sheet.getByLabel(T('Search foods', 'Zoek een product')).fill(T('test br', 'testbr'));
     await sheet.getByRole('button', { name: new RegExp(bread) }).click();
+    await expect(sheet.getByLabel(T('Amount', 'Hoeveelheid')), 'the amount from last time').toHaveValue('2');
     await sheet.getByRole('button', { name: 'g', exact: true }).click();
-    await expect(sheet.getByLabel(T('Amount', 'Hoeveelheid')), 'one slice in grams').toHaveValue('35');
+    await expect(sheet.getByLabel(T('Amount', 'Hoeveelheid')), 'two slices in grams').toHaveValue('70');
     await sheet.getByLabel(T('Amount', 'Hoeveelheid')).fill('100');
     await sheet.getByRole('button', { name: T('Add', 'Toevoegen'), exact: true }).click();
     await expect(total).toContainText('408 kcal');
@@ -91,6 +92,9 @@ for (const lang of ['en', 'nl'] as const) {
     await sheet.getByLabel(T('Barcode number', 'Barcodenummer')).fill('8710400099998');
     await sheet.getByRole('button', { name: T('Look up', 'Opzoeken') }).click();
     await expect(sheet.getByRole('heading', { name: bread })).toBeVisible();
+    // Lunch is gone, so the last one is breakfast's three slices.
+    await expect(sheet.getByLabel(T('Amount', 'Hoeveelheid')), 'the amount from last time').toHaveValue('3');
+    await sheet.getByLabel(T('Amount', 'Hoeveelheid')).fill('1');
     await sheet.getByRole('button', { name: T('Add', 'Toevoegen'), exact: true }).click();
     await expect(total).toContainText('586 kcal');
 

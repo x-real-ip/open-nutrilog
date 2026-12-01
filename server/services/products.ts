@@ -10,7 +10,9 @@ import { addDays } from './days.ts';
 import { fetchOffProduct, normalizeBarcode, searchOff, type OffProduct } from './off.ts';
 
 const COLUMNS = `p.id, p.source, p.source_id, p.barcode, p.name_en, p.name_nl, p.brand, p.unit, p.kcal, p.protein, p.carbs, p.sugars,
-  p.fat, p.sat_fat, p.fibre, p.salt, p.extra, p.servings, p.override_of, p.source_version, p.fetched_at, p.recipe_portions, pp.preference`;
+  p.fat, p.sat_fat, p.fibre, p.salt, p.extra, p.servings, p.override_of, p.source_version, p.fetched_at, p.recipe_portions, pp.preference,
+  (SELECT json_build_object('amount', d.amount, 'unit', d.unit, 'servingLabel', d.serving_label) FROM diary_entries d
+   WHERE d.product_id IN (p.id, p.override_of) AND d.unit <> 'kcal' ORDER BY d.created_at DESC LIMIT 1) AS last_used`;
 
 const FROM = 'products p LEFT JOIN product_prefs pp ON pp.product_id = p.id';
 
@@ -42,6 +44,7 @@ function toProduct(r: any, lang: Lang): Product {
     overrideOf: r.override_of,
     sourceVersion: r.source_version ?? (r.fetched_at ? String(r.fetched_at).slice(0, 10) : null),
     portions: r.recipe_portions ?? null,
+    lastUsed: r.last_used ?? null,
   };
 }
 
