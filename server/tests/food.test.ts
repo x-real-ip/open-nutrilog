@@ -439,6 +439,19 @@ test('lists: recent, frequent, favourites and your own products', async () => {
   assert.deepEqual((await call('GET', '/api/products/lists')).body.favorites, []);
 });
 
+test('last used: a product carries the amount you logged it with last time, in search, lists and on its own', async () => {
+  const bread = await product('Wholemeal bread', { servings: [{ label: '1 slice', grams: 35 }] });
+  assert.equal(bread.lastUsed, null, 'never logged');
+  await log(bread.id, { amount: 2, unit: 'serving', servingLabel: '1 slice' });
+  await log(bread.id, { amount: 50, unit: 'g', day: '2026-11-20' });
+  const expected = { amount: 50, unit: 'g', servingLabel: null };
+  assert.deepEqual((await call('GET', `/api/products/${bread.id}`)).body.product.lastUsed, expected, 'the last one logged, not the latest day');
+  assert.deepEqual((await call('GET', '/api/products/search?q=wholemeal')).body.products[0].lastUsed, expected);
+  assert.deepEqual((await call('GET', '/api/products/lists')).body.recent[0].lastUsed, expected);
+  const edited = (await call('PUT', `/api/products/${bread.id}`, { nameEn: 'Wholemeal bread', nameNl: '', per100: per100(250, 10, 40, 3), servings: [{ label: '1 slice', grams: 35 }] })).body.product;
+  assert.deepEqual(edited.lastUsed, expected, 'still there after an edit');
+});
+
 test('barcode: OFF lookup with our User-Agent and only the fields we need, then from the cache', async () => {
   offRequests.length = 0;
   clearBarcodeMisses();

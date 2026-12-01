@@ -104,6 +104,14 @@ export interface Product {
   sourceVersion: string | null;
   /** For a recipe: the number of portions (its one serving is a portion). */
   portions: number | null;
+  /** The amount you logged it with last time (also of the product it overrides), which the amount sheet starts at. */
+  lastUsed: LastUsed | null;
+}
+
+export interface LastUsed {
+  amount: number;
+  unit: 'g' | 'ml' | 'serving';
+  servingLabel: string | null;
 }
 
 export interface RecipeIngredient {

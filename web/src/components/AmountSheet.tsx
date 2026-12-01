@@ -14,15 +14,26 @@ import { Sheet, toast } from './ui.tsx';
 /** The unit choice: grams/ml, or one of the product's servings. */
 type Choice = { unit: 'g' | 'ml' } | { unit: 'serving'; label: string };
 
+/** What you logged this product with last time, when that unit (or serving) still exists on the product. */
+function lastUsed(product: Product | null) {
+  const last = product?.lastUsed;
+  if (!last) return null;
+  if (last.unit === 'serving') return product!.servings.some((s) => s.label === last.servingLabel) ? last : null;
+  return last.unit === product!.unit ? last : null;
+}
+
 function initialChoice(product: Product | null, entry: DiaryEntry | null): Choice {
   if (entry?.unit === 'serving' && entry.servingLabel) return { unit: 'serving', label: entry.servingLabel };
   if (entry && (entry.unit === 'g' || entry.unit === 'ml')) return { unit: entry.unit };
+  const last = entry ? null : lastUsed(product);
+  if (last) return last.unit === 'serving' ? { unit: 'serving', label: last.servingLabel! } : { unit: last.unit };
   if (product?.servings.length) return { unit: 'serving', label: product.servings[0].label };
   return { unit: product?.unit ?? 'g' };
 }
 
 /**
- * How much: the amount in grams/ml or servings, with the nutrients updating as you type. Logs a new entry, or
+ * How much: the amount in grams/ml or servings, with the nutrients updating as you type; a new entry starts at what you
+ * logged the product with last time (else 100 g/ml or one serving). Logs a new entry, or
  * changes (moves, deletes) an existing one. Also the place to mark a product as favourite or hide it.
  */
 export function AmountSheet({
@@ -56,7 +67,8 @@ export function AmountSheet({
     setProduct(initialProduct);
     const c = initialChoice(initialProduct, entry);
     setChoice(c);
-    setText(entry ? num(entry.amount, 2) : c.unit === 'serving' ? '1' : '100');
+    const last = entry ? null : lastUsed(initialProduct);
+    setText(entry ? num(entry.amount, 2) : last ? num(last.amount, 2) : c.unit === 'serving' ? '1' : '100');
     setMeal(entry?.mealId ?? mealId);
   }, [open, initialProduct, entry, mealId]);
 
