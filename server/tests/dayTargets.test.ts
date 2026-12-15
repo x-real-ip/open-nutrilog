@@ -320,13 +320,20 @@ test('week report: last week by default; complete days only; protein days; trend
 });
 
 test('weekly average and an own target through the API; the week report measures against each day\'s own target', async () => {
+  // A profile from before the choice had `weekAverage: true`: that is the weekly average with 300 kcal at most.
   await call('PUT', '/api/profile', { ...spec, weekAverage: true });
+  const saved = (await call('GET', '/api/profile')).body.profile;
+  assert.deepEqual([saved.carryMode, saved.carryMaxKcal, saved.weekAverage], ['week', 300, undefined]);
+  assert.equal((await call('GET', '/api/profile')).body.defaults.carryMode, 'off');
+  assert.equal((await call('GET', '/api/profile')).body.defaults.carryMaxKcal, 200);
+  assert.equal((await call('PUT', '/api/profile', { ...spec, carryMaxKcal: 20 })).status, 400);
+  await call('PUT', '/api/profile', { ...spec, carryMode: 'week', carryMaxKcal: 300 });
   const wk = weekStart(addDays(today, -7));
   await eat(wk, 2582); // 600 over on Monday
 
   let tue = (await call('GET', `/api/targets/${addDays(wk, 1)}`)).body.target;
   assert.equal(tue.kcal, 1882, '600 over 6 days left');
-  assert.deepEqual(tue.carry, { balance: 600, daysLeft: 6, perDay: -100, capped: false });
+  assert.deepEqual(tue.carry, { mode: 'week', balance: 600, daysLeft: 6, perDay: -100, capped: false, max: 300 });
   assert.ok(tue.steps.some((x: any) => x.id === 'carry'));
   // Tuesday not logged: it counts as on target; Wednesday spreads the 600 over 5 days.
   assert.equal((await call('GET', `/api/targets/${addDays(wk, 2)}`)).body.target.kcal, 1862);
@@ -372,4 +379,49 @@ test('marks, weights and the maintenance history survive export and import', asy
   assert.deepEqual(r.mark, { training: true, incomplete: true });
   assert.equal(r.target.kcal, 2222);
   assert.equal((await call('GET', '/api/body-weights')).body.entries.length, 1);
+});
+
+test('next day: over or under yesterday\'s target moves today, up to your limit, the same in progress', async () => {
+  await call('PUT', '/api/profile', { ...spec, carryMode: 'day', carryMaxKcal: 200 });
+  const d = (n: number) => addDays(today, n - 10);
+  const kcalOn = async (day: string) => (await call('GET', `/api/targets/${day}`)).body.target;
+  await eat(d(0), 2582); // 600 over 1982
+  let t = await kcalOn(d(1));
+  assert.equal(t.kcal, 1782, 'at most 200 less');
+  assert.deepEqual(t.carry, { mode: 'day', balance: 600, daysLeft: 1, perDay: -200, capped: true, max: 200 });
+  assert.match(t.steps.find((x: any) => x.id === 'carry').text, /^Next day: the day before you ate 600 kcal more than its target/);
+  assert.equal((await kcalOn(d(0))).kcal, 1982, 'nothing logged before it');
+
+  await eat(d(1), 1782); // eaten what that day was shown: evened out
+  assert.equal((await kcalOn(d(2))).kcal, 1982);
+  assert.equal((await kcalOn(d(2))).carry.perDay, 0);
+  await eat(d(2), 1882); // 100 under
+  assert.equal((await kcalOn(d(3))).kcal, 2082);
+  // d(3) not logged: d(4) starts fresh.
+  assert.equal((await kcalOn(d(4))).carry, null);
+  await eat(d(4), 3000);
+  assert.equal((await kcalOn(d(5))).kcal, 1782);
+  // Marked incomplete: it doesn't count.
+  await call('PUT', `/api/days/${d(4)}/mark`, { incomplete: true });
+  assert.equal((await kcalOn(d(5))).kcal, 1982);
+  await call('PUT', `/api/days/${d(4)}/mark`, { incomplete: false });
+  // A bigger limit moves more, and the chain follows the shown target: d(1) would be 1382 but stops at the resting
+  // energy (1730), so its 1782 is 52 over.
+  await call('PUT', '/api/profile', { ...spec, carryMode: 'day', carryMaxKcal: 1000 });
+  assert.deepEqual([(await kcalOn(d(1))).kcal, (await kcalOn(d(2))).kcal], [1730, 1930]);
+  await call('PUT', '/api/profile', { ...spec, carryMode: 'day', carryMaxKcal: 200 });
+
+  // Progress and the week report give the same days.
+  const p = (await call('GET', '/api/progress?days=14')).body;
+  const byDay = new Map(p.days.map((x: any) => [x.date, x.targetKcal]));
+  assert.deepEqual([1, 2, 3, 4, 5].map((n) => byDay.get(d(n))), [1782, 1982, 2082, 1982, 1782]);
+  const week = (await call('GET', `/api/week-report?day=${d(5)}`)).body;
+  assert.equal(week.days.find((x: any) => x.date === d(5)).targetKcal, 1782);
+
+  // Today follows yesterday once it is over; tomorrow doesn't yet (today isn't finished).
+  await eat(addDays(today, -1), 1500);
+  assert.equal((await kcalOn(today)).kcal, 2182);
+  await eat(today, 4000);
+  assert.equal((await kcalOn(addDays(today, 1))).carry, null);
+  assert.equal((await kcalOn(addDays(today, 1))).kcal, 1982);
 });

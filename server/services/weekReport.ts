@@ -23,7 +23,7 @@ export async function weekReport(day: string | undefined, lang: Lang): Promise<W
   const { days: all7, weights } = await daySummaries(start, end);
   const sofar = all7.filter((d) => d.date <= now);
   const complete = sofar.filter((d) => d.logged && !d.incomplete);
-  // Measured against each day's own target: with the weekly average on, the shown target already makes up for the days before.
+  // Measured against each day's own target: with making up for other days on, the shown target already makes up for the days before.
   const withTarget = complete.filter((d) => d.baseTargetKcal !== null);
   const withProtein = complete.filter((d) => d.targetProteinG !== null);
 

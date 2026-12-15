@@ -26,8 +26,9 @@ export const MAX_TDEE_STEP = 150;
 export const EWMA_ALPHA = 0.1;
 /** Most extra energy a higher day can get. */
 export const MAX_SHIFT_KCAL = 600;
-/** Most the weekly average moves one day's target, up or down. */
-export const MAX_CARRY_KCAL = 300;
+/** Most that making up for a day moves another day's target, up or down: your choice, within this range. */
+export const CARRY_KCAL_RANGE = { min: 50, max: 1000 };
+export const DEFAULT_CARRY_KCAL = 200;
 /** The range of an own target. */
 export const OWN_TARGET_RANGE = { min: 1000, max: 6000 };
 
@@ -56,15 +57,21 @@ export interface TargetSettings {
   kcalOverride?: number | null;
 }
 
-/** What the days of this week before a day ate over (+) or under (−) their targets, and what that does to the day. */
+/**
+ * Making up for eating more or less: what earlier days ate over (+) or under (−) their targets, and what that does to
+ * this day. `week`: the days of this week before it, spread over the days left. `day`: only the day before.
+ */
 export interface Carry {
-  /** Eaten minus target, added up over the complete days so far this week. */
+  mode: 'week' | 'day';
+  /** Eaten minus target: added up over the complete days so far this week, or the day before. */
   balance: number;
-  /** The days it is spread over: from the day (or today) through Sunday. */
+  /** The days it is spread over: from the day (or today) through Sunday; 1 for the next day. */
   daysLeft: number;
-  /** What this day's target moves: −balance / daysLeft, at most MAX_CARRY_KCAL either way. */
+  /** What this day's target moves: −balance / daysLeft, at most `max` either way. */
   perDay: number;
   capped: boolean;
+  /** Your limit (kcal), the most it moves a day either way. */
+  max: number;
 }
 
 export interface CarryDay {
@@ -73,16 +80,30 @@ export interface CarryDay {
   eatenKcal: number | null;
 }
 
+const clampCarry = (raw: number, max: number) => {
+  const v = Math.round(Math.max(-max, Math.min(max, raw)));
+  return v === 0 ? 0 : v;
+};
+
 /**
  * The weekly average: eating more on one day takes it off the days left in the week, eating less adds it, so the
- * week's average stays on target. A new week starts fresh. At most 300 kcal a day either way; the rest is let go.
+ * week's average stays on target. A new week starts fresh. At most `max` kcal a day either way; the rest is let go.
  */
-export function carryOver(past: CarryDay[], daysLeft: number): Carry {
+export function carryOver(past: CarryDay[], daysLeft: number, max = DEFAULT_CARRY_KCAL): Carry {
   const balance = Math.round(past.reduce((sum, d) => sum + (d.eatenKcal === null ? 0 : d.eatenKcal - d.baseKcal), 0));
   const left = Math.max(1, daysLeft);
   const raw = -balance / left;
-  const perDay = Math.round(Math.max(-MAX_CARRY_KCAL, Math.min(MAX_CARRY_KCAL, raw)));
-  return { balance, daysLeft: left, perDay: perDay === 0 ? 0 : perDay, capped: Math.abs(raw) > MAX_CARRY_KCAL };
+  return { mode: 'week', balance, daysLeft: left, perDay: clampCarry(raw, max), capped: Math.abs(raw) > max, max };
+}
+
+/**
+ * The next day: what a complete day ate over its target (the one it was shown, so with its own carry) comes off the
+ * next day, what it ate under is added, at most `max` kcal either way; the rest is let go. Target 1800 and eating
+ * 2400 with a limit of 200 makes the next day 1600.
+ */
+export function carryNextDay(targetKcal: number, eatenKcal: number, max = DEFAULT_CARRY_KCAL): Carry {
+  const balance = Math.round(eatenKcal - targetKcal);
+  return { mode: 'day', balance, daysLeft: 1, perDay: clampCarry(-balance, max), capped: Math.abs(balance) > max, max };
 }
 
 export interface Workout {
@@ -112,7 +133,7 @@ export interface Target {
   workoutKcal: number;
   isTrainingDay: boolean;
   floorHit: boolean;
-  /** The weekly average's effect on this day, when it is on. */
+  /** Making up for earlier days (the weekly average or the next day), when it is on. */
   carry: Carry | null;
   steps: Step[];
 }
@@ -250,7 +271,7 @@ export function dailyTarget(
           ),
   });
 
-  // Your own target replaces maintenance plus the phase; higher days, the weekly average and training still apply.
+  // Your own target replaces maintenance plus the phase; higher days, making up for other days and training still apply.
   const own = s.kcalOverride ?? null;
   if (own !== null) {
     const worked = base + adjust;
@@ -258,8 +279,8 @@ export function dailyTarget(
       id: 'own',
       kcal: own,
       text: loc(
-        `Your own target: ${kcalText(own).en} kcal a day (worked out it would be ${kcalText(worked).en} kcal). Training days, higher days and the weekly average still apply.${own < b ? ` It is below your resting energy (${kcalText(b).en} kcal): your choice, but going that low for long isn't good for you or your training.` : ''}`,
-        `Je eigen doel: ${kcalText(own).nl} kcal per dag (berekend zou het ${kcalText(worked).nl} kcal zijn). Trainingsdagen, hogere dagen en het weekgemiddelde blijven gelden.${own < b ? ` Het ligt onder je ruststofwisseling (${kcalText(b).nl} kcal): jouw keuze, maar langere tijd zo laag is niet goed voor je of je training.` : ''}`,
+        `Your own target: ${kcalText(own).en} kcal a day (worked out it would be ${kcalText(worked).en} kcal). Training days, higher days and making up for other days still apply.${own < b ? ` It is below your resting energy (${kcalText(b).en} kcal): your choice, but going that low for long isn't good for you or your training.` : ''}`,
+        `Je eigen doel: ${kcalText(own).nl} kcal per dag (berekend zou het ${kcalText(worked).nl} kcal zijn). Trainingsdagen, hogere dagen en het verrekenen met andere dagen blijven gelden.${own < b ? ` Het ligt onder je ruststofwisseling (${kcalText(b).nl} kcal): jouw keuze, maar langere tijd zo laag is niet goed voor je of je training.` : ''}`,
       ),
     });
   }
@@ -287,23 +308,40 @@ export function dailyTarget(
   const carry = opts.carry ?? null;
   if (carry && carry.perDay !== 0) {
     const over = carry.balance > 0;
-    const days = (lang: 'en' | 'nl') => (carry.daysLeft === 1 ? (lang === 'en' ? 'the last day' : 'de laatste dag') : lang === 'en' ? `the ${carry.daysLeft} days left` : `de ${carry.daysLeft} resterende dagen`);
-    const cap = carry.capped
-      ? loc(` That is the most a day moves (${MAX_CARRY_KCAL} kcal); the rest is let go.`, ` Meer dan ${MAX_CARRY_KCAL} kcal per dag gaat het niet omhoog of omlaag; de rest laten we gaan.`)
-      : loc('', '');
-    steps.push({
-      id: 'carry',
-      kcal: carry.perDay,
-      text: loc(
-        `Weekly average: this week you ate ${kcalText(Math.abs(carry.balance)).en} kcal ${over ? 'more' : 'less'} than your targets so far. Spread over ${days('en')}, that is ${kcalText(Math.abs(carry.perDay)).en} kcal ${over ? 'less' : 'more'} a day.${cap.en}`,
-        `Weekgemiddelde: deze week at je tot nu toe ${kcalText(Math.abs(carry.balance)).nl} kcal ${over ? 'meer' : 'minder'} dan je doelen. Verdeeld over ${days('nl')} is dat ${kcalText(Math.abs(carry.perDay)).nl} kcal per dag ${over ? 'minder' : 'meer'}.${cap.nl}`,
-      ),
-    });
+    const amount = kcalText(Math.abs(carry.balance));
+    const moved = kcalText(Math.abs(carry.perDay));
+    const max = kcalText(carry.max);
+    if (carry.mode === 'day') {
+      const cap = carry.capped
+        ? loc(` At most ${max.en} kcal moves to the next day; the rest is let go.`, ` Er gaat hoogstens ${max.nl} kcal mee naar de volgende dag; de rest laten we gaan.`)
+        : loc('', '');
+      steps.push({
+        id: 'carry',
+        kcal: carry.perDay,
+        text: loc(
+          `Next day: the day before you ate ${amount.en} kcal ${over ? 'more' : 'less'} than its target, so this day gets ${moved.en} kcal ${over ? 'less' : 'more'}.${cap.en}`,
+          `Volgende dag: de dag ervoor at je ${amount.nl} kcal ${over ? 'meer' : 'minder'} dan je doel, dus deze dag krijgt ${moved.nl} kcal ${over ? 'minder' : 'meer'}.${cap.nl}`,
+        ),
+      });
+    } else {
+      const days = (lang: 'en' | 'nl') => (carry.daysLeft === 1 ? (lang === 'en' ? 'the last day' : 'de laatste dag') : lang === 'en' ? `the ${carry.daysLeft} days left` : `de ${carry.daysLeft} resterende dagen`);
+      const cap = carry.capped
+        ? loc(` That is the most a day moves (${max.en} kcal); the rest is let go.`, ` Meer dan ${max.nl} kcal per dag gaat het niet omhoog of omlaag; de rest laten we gaan.`)
+        : loc('', '');
+      steps.push({
+        id: 'carry',
+        kcal: carry.perDay,
+        text: loc(
+          `Weekly average: this week you ate ${amount.en} kcal ${over ? 'more' : 'less'} than your targets so far. Spread over ${days('en')}, that is ${moved.en} kcal ${over ? 'less' : 'more'} a day.${cap.en}`,
+          `Weekgemiddelde: deze week at je tot nu toe ${amount.nl} kcal ${over ? 'meer' : 'minder'} dan je doelen. Verdeeld over ${days('nl')} is dat ${moved.nl} kcal per dag ${over ? 'minder' : 'meer'}.${cap.nl}`,
+        ),
+      });
+    }
   }
 
   let rest = (own ?? base + adjust) + shift + (carry?.perDay ?? 0);
   // The floor is the resting energy; an own target below it is your choice, so then that is the floor (higher days and
-  // the weekly average can't push below it either).
+  // making up for other days can't push below it either).
   const floor = own !== null ? Math.min(b, own) : b;
   const floorHit = rest < floor;
   if (floorHit) {

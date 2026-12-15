@@ -81,9 +81,12 @@ approach and adapt it. There is no shared package between the two repos; copying
 - Higher days (`dayShift`) keep the week's total the same, and meal targets (`mealTargets`) only split the day's target;
   both live in `targets.ts` like every other number.
 - An own target (`kcalOverride`) replaces maintenance plus the phase and is followed even below the BMR (the user's
-  choice, with a note); then it is the floor for higher days and the weekly average instead of the BMR. The weekly average
-  (`carryOver`) is measured against each day's own target (`baseTargetKcal`), never against an already adjusted one,
-  so it can't compound; `dayTargets.ts` only gathers the earlier days of the week for it.
+  choice, with a note); then it is the floor for higher days and making up for other days instead of the BMR.
+- Making up for other days (`carryMode`, at most `carryMaxKcal` a day either way): the weekly average (`carryOver`) is
+  measured against each day's own target (`baseTargetKcal`), never against an already adjusted one, so it can't
+  compound. The next day (`carryNextDay`) is measured against the target the day before was shown (with its own carry),
+  so making up evens out; it chains from the first complete day after a gap, at most `CARRY_CHAIN_DAYS` back, so
+  `targetFor()` and `daySummaries()` give the same number. `dayTargets.ts` only gathers those days.
 - Keep the spec example green: a man of 80 kg, 180 cm, 40 years, NEAT 1.4, cutting 0.5 %/week → BMR 1730,
   base 2422, cut −440, rest-day target 1982 kcal; a 45-minute workout at MET 5.0 adds 240 → 2222 kcal; protein
   2.0 g/kg = 160 g.

@@ -156,20 +156,7 @@ export default function TodayPage() {
               {goal.workoutKcal > 0 && <div className="small muted">{t(`incl. ${goal.workoutKcal} kcal training`, `incl. ${goal.workoutKcal} kcal training`)}</div>}
             </div>
           </div>
-          {goal.carry && goal.carry.perDay !== 0 && (
-            <p className="notice small carry" style={{ margin: 0 }} aria-label={t('Weekly average', 'Weekgemiddelde')}>
-              {goal.carry.balance > 0
-                ? t(
-                    `Weekly average: ${goal.carry.perDay * -1} kcal less today. This week you ate ${goal.carry.balance} kcal more than your targets so far; that is spread over the ${goal.carry.daysLeft} days left.`,
-                    `Weekgemiddelde: vandaag ${goal.carry.perDay * -1} kcal minder. Deze week at je tot nu toe ${goal.carry.balance} kcal meer dan je doelen; dat wordt verdeeld over de ${goal.carry.daysLeft} resterende dagen.`,
-                  )
-                : t(
-                    `Weekly average: ${goal.carry.perDay} kcal more today. This week you ate ${-goal.carry.balance} kcal less than your targets so far; that is spread over the ${goal.carry.daysLeft} days left.`,
-                    `Weekgemiddelde: vandaag ${goal.carry.perDay} kcal meer. Deze week at je tot nu toe ${-goal.carry.balance} kcal minder dan je doelen; dat wordt verdeeld over de ${goal.carry.daysLeft} resterende dagen.`,
-                  )}
-              {goal.carry.capped && t(' At most 300 kcal a day; the rest is let go.', ' Maximaal 300 kcal per dag; de rest laten we gaan.')}
-            </p>
-          )}
+          {goal.carry && goal.carry.perDay !== 0 && <CarryNotice carry={goal.carry} />}
           <div className="macros">
             <MacroBar label={t('Protein', 'Eiwit')} eaten={eaten.protein} target={goal.proteinG} color="var(--macro-protein)" />
             <MacroBar label={t('Carbohydrates', 'Koolhydraten')} eaten={eaten.carbs} target={goal.carbsG} color="var(--macro-carbs)" />
@@ -249,5 +236,35 @@ export default function TodayPage() {
         </section>
       )}
     </main>
+  );
+}
+
+/** Why today's target moved: what yesterday (next day) or this week so far (weekly average) ate over or under. */
+function CarryNotice({ carry }: { carry: NonNullable<DayTarget['carry']> }) {
+  const over = carry.balance > 0;
+  const moved = Math.abs(carry.perDay);
+  const amount = Math.abs(carry.balance);
+  if (carry.mode === 'day')
+    return (
+      <p className="notice small carry" style={{ margin: 0 }} aria-label={t('Next day', 'Volgende dag')}>
+        {over
+          ? t(`Yesterday you ate ${amount} kcal more than your target, so today gets ${moved} kcal less.`, `Gisteren at je ${amount} kcal meer dan je doel, dus vandaag krijg je ${moved} kcal minder.`)
+          : t(`Yesterday you ate ${amount} kcal less than your target, so today gets ${moved} kcal more.`, `Gisteren at je ${amount} kcal minder dan je doel, dus vandaag krijg je ${moved} kcal meer.`)}
+        {carry.capped && t(` At most ${carry.max} kcal moves to the next day; the rest is let go.`, ` Er gaat hoogstens ${carry.max} kcal mee naar de volgende dag; de rest laten we gaan.`)}
+      </p>
+    );
+  return (
+    <p className="notice small carry" style={{ margin: 0 }} aria-label={t('Weekly average', 'Weekgemiddelde')}>
+      {over
+        ? t(
+            `Weekly average: ${moved} kcal less today. This week you ate ${amount} kcal more than your targets so far; that is spread over the ${carry.daysLeft} days left.`,
+            `Weekgemiddelde: vandaag ${moved} kcal minder. Deze week at je tot nu toe ${amount} kcal meer dan je doelen; dat wordt verdeeld over de ${carry.daysLeft} resterende dagen.`,
+          )
+        : t(
+            `Weekly average: ${moved} kcal more today. This week you ate ${amount} kcal less than your targets so far; that is spread over the ${carry.daysLeft} days left.`,
+            `Weekgemiddelde: vandaag ${moved} kcal meer. Deze week at je tot nu toe ${amount} kcal minder dan je doelen; dat wordt verdeeld over de ${carry.daysLeft} resterende dagen.`,
+          )}
+      {carry.capped && t(` At most ${carry.max} kcal a day; the rest is let go.`, ` Maximaal ${carry.max} kcal per dag; de rest laten we gaan.`)}
+    </p>
   );
 }
