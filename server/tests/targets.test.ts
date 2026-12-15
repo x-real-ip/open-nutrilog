@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   adaptiveTdee,
   bmr,
+  carryNextDay,
   carryOver,
   dailyTarget,
   dayShift,
@@ -206,11 +207,11 @@ test('own target: replaces maintenance plus the phase; training, higher days and
   assert.equal(lowered.floorHit, true);
   assert.match(lowered.steps.find((x) => x.id === 'floor')!.text.en, /below your own target/);
   // ...and with an own target above it, the resting energy stays the floor.
-  assert.equal(dailyTarget(man, { ...cut, kcalOverride: 1800 }, { carry: { balance: 900, daysLeft: 3, perDay: -300, capped: false } }).kcal, 1730);
+  assert.equal(dailyTarget(man, { ...cut, kcalOverride: 1800 }, { carry: { mode: 'week', balance: 900, daysLeft: 3, perDay: -300, capped: false, max: 300 } }).kcal, 1730);
   assert.equal(dailyTarget(man, { ...cut, kcalOverride: null }).kcal, 1982, 'the spec example without it');
 });
 
-test('weekly average: over or under so far is spread over the days left, at most 300 kcal a day', () => {
+test('weekly average: over or under so far is spread over the days left, at most your limit a day', () => {
   // Monday 600 over, Tuesday not logged (counts as on target), Wednesday 100 under: 500 over over 5 days left.
   const c = carryOver(
     [
@@ -219,20 +220,41 @@ test('weekly average: over or under so far is spread over the days left, at most
       { baseKcal: 2000, eatenKcal: 1900 },
     ],
     4,
+    300,
   );
-  assert.deepEqual(c, { balance: 500, daysLeft: 4, perDay: -125, capped: false });
-  assert.deepEqual(carryOver([{ baseKcal: 2000, eatenKcal: 1400 }], 2), { balance: -600, daysLeft: 2, perDay: 300, capped: false });
-  assert.deepEqual(carryOver([{ baseKcal: 2000, eatenKcal: 3500 }], 2), { balance: 1500, daysLeft: 2, perDay: -300, capped: true });
-  assert.deepEqual(carryOver([], 7), { balance: 0, daysLeft: 7, perDay: 0, capped: false });
+  assert.deepEqual(c, { mode: 'week', balance: 500, daysLeft: 4, perDay: -125, capped: false, max: 300 });
+  assert.deepEqual(carryOver([{ baseKcal: 2000, eatenKcal: 1400 }], 2, 300), { mode: 'week', balance: -600, daysLeft: 2, perDay: 300, capped: false, max: 300 });
+  assert.deepEqual(carryOver([{ baseKcal: 2000, eatenKcal: 3500 }], 2, 300), { mode: 'week', balance: 1500, daysLeft: 2, perDay: -300, capped: true, max: 300 });
+  assert.deepEqual(carryOver([{ baseKcal: 2000, eatenKcal: 1400 }], 2), { mode: 'week', balance: -600, daysLeft: 2, perDay: 200, capped: true, max: 200 }, '200 kcal by default');
+  assert.deepEqual(carryOver([], 7), { mode: 'week', balance: 0, daysLeft: 7, perDay: 0, capped: false, max: 200 });
 
   const t = dailyTarget(man, cut, { carry: c });
   assert.equal(t.kcal, 1982 - 125);
   assert.match(t.steps.find((x) => x.id === 'carry')!.text.en, /you ate 500 kcal more than your targets so far\. Spread over the 4 days left, that is 125 kcal less a day\./);
-  const capped = dailyTarget(man, cut, { carry: carryOver([{ baseKcal: 2000, eatenKcal: 3500 }], 2) });
-  assert.match(capped.steps.find((x) => x.id === 'carry')!.text.nl, /de rest laten we gaan/);
+  const capped = dailyTarget(man, cut, { carry: carryOver([{ baseKcal: 2000, eatenKcal: 3500 }], 2, 300) });
+  assert.match(capped.steps.find((x) => x.id === 'carry')!.text.nl, /Meer dan 300 kcal per dag .* de rest laten we gaan/);
   assert.equal(dailyTarget(man, cut, { carry: carryOver([], 7) }).steps.some((x) => x.id === 'carry'), false, 'no step without a balance');
   // The floor still holds.
-  assert.equal(dailyTarget(man, { ...cut, ratePctPerWeek: 1 }, { carry: { balance: 900, daysLeft: 3, perDay: -300, capped: false } }).kcal, 1730);
+  assert.equal(dailyTarget(man, { ...cut, ratePctPerWeek: 1 }, { carry: { mode: 'week', balance: 900, daysLeft: 3, perDay: -300, capped: false, max: 300 } }).kcal, 1730);
+});
+
+test('next day: over or under the target moves the next day, at most your limit', () => {
+  // The user's example: target 1800, eaten 2400, limit 200 → the next day 200 less.
+  assert.deepEqual(carryNextDay(1800, 2400, 200), { mode: 'day', balance: 600, daysLeft: 1, perDay: -200, capped: true, max: 200 });
+  assert.deepEqual(carryNextDay(1800, 1650, 200), { mode: 'day', balance: -150, daysLeft: 1, perDay: 150, capped: false, max: 200 });
+  assert.deepEqual(carryNextDay(1800, 1800, 200), { mode: 'day', balance: 0, daysLeft: 1, perDay: 0, capped: false, max: 200 });
+  assert.equal(carryNextDay(1800, 900, 500).perDay, 500);
+  assert.equal(carryNextDay(1800, 2400).max, 200, '200 kcal by default');
+
+  const t = dailyTarget(man, cut, { carry: carryNextDay(1800, 2400, 200) });
+  assert.equal(t.kcal, 1982 - 200);
+  const step = t.steps.find((x) => x.id === 'carry')!;
+  assert.equal(step.kcal, -200);
+  assert.equal(step.text.en, 'Next day: the day before you ate 600 kcal more than its target, so this day gets 200 kcal less. At most 200 kcal moves to the next day; the rest is let go.');
+  assert.match(dailyTarget(man, cut, { carry: carryNextDay(1800, 1650, 200) }).steps.find((x) => x.id === 'carry')!.text.nl, /^Volgende dag: de dag ervoor at je 150 kcal minder dan je doel, dus deze dag krijgt 150 kcal meer\.$/);
+  assert.equal(dailyTarget(man, cut, { carry: carryNextDay(1800, 1800, 200) }).steps.some((x) => x.id === 'carry'), false, 'no step on target');
+  // The floor still holds.
+  assert.equal(dailyTarget(man, { ...cut, ratePctPerWeek: 1 }, { carry: carryNextDay(1500, 2500, 400) }).kcal, 1730);
 });
 
 test('EWMA: alpha 0.1 a day, so weighing weekly or after a gap does not lag behind', () => {

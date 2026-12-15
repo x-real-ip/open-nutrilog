@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Profile } from '../../shared/types.ts';
 import { config, validTimeZone } from '../config.ts';
 import { nowIso, one, run } from '../db.ts';
-import { DEFAULT_MET, DEFAULT_NEAT, MAX_SHIFT_KCAL, OWN_TARGET_RANGE } from './targets.ts';
+import { CARRY_KCAL_RANGE, DEFAULT_CARRY_KCAL, DEFAULT_MET, DEFAULT_NEAT, MAX_SHIFT_KCAL, OWN_TARGET_RANGE } from './targets.ts';
 
 const clockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
@@ -39,8 +39,12 @@ const fields = z.object({
     .default({ meals: [], weighIn: null, summary: null }),
   /** Your own rest-day target in kcal; null: worked out from your profile. */
   kcalOverride: z.number().int().min(OWN_TARGET_RANGE.min).max(OWN_TARGET_RANGE.max).nullable().default(null),
-  /** Eating more or less on a day is made up on the days left in the week. */
-  weekAverage: z.boolean().default(false),
+  /**
+   * Making up for eating more or less on a day: `day` on the next day, `week` on the days left in the week (the
+   * weekly average), `off` not at all. At most `carryMaxKcal` a day either way.
+   */
+  carryMode: z.enum(['off', 'day', 'week']).default('off'),
+  carryMaxKcal: z.number().int().min(CARRY_KCAL_RANGE.min).max(CARRY_KCAL_RANGE.max).default(DEFAULT_CARRY_KCAL),
   fasting: z.boolean().default(false),
   fastingGoalHours: z.number().int().min(1).max(72).default(16),
   /** Suggest what you usually eat in a meal (from your own diary). */
@@ -60,8 +64,12 @@ const fields = z.object({
     .refine((m) => m.every((x) => x.pct === 0) || m.reduce((sum, x) => sum + x.pct, 0) === 100, 'meal shares must add up to 100 %'),
 });
 
-// Every field has a default, so profiles saved by older versions keep parsing when fields are added.
-export const profileSchema = fields;
+// Every field has a default, so profiles saved by older versions keep parsing when fields are added. A profile from
+// before `carryMode` had `weekAverage: true` for the weekly average (with 300 kcal a day at most).
+export const profileSchema = z.preprocess((raw) => {
+  if (!raw || typeof raw !== 'object' || 'carryMode' in raw || (raw as { weekAverage?: unknown }).weekAverage !== true) return raw;
+  return { carryMaxKcal: 300, ...raw, carryMode: 'week' };
+}, fields);
 
 export async function getProfile(): Promise<Profile | null> {
   const row = await one<{ data: unknown; updated_at: string }>('SELECT data, updated_at FROM profile WHERE id = 1');

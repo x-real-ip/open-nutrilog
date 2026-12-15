@@ -38,6 +38,12 @@ const WEEKDAYS = (): string[] => [
   t('Sun', 'zo'),
 ];
 const SHIFT_KCAL = [100, 200, 300, 400, 500];
+const CARRY_KCAL = [100, 150, 200, 250, 300, 400, 500];
+const CARRY_MODES = (): { value: Profile['carryMode']; label: string; sub: string }[] => [
+  { value: 'off', label: t('Off', 'Uit'), sub: t('Every day has its own target.', 'Elke dag heeft zijn eigen doel.') },
+  { value: 'day', label: t('Next day', 'Volgende dag'), sub: t('Eat more today, get less tomorrow; eat less, get more.', 'Vandaag meer gegeten, morgen minder; minder gegeten, morgen meer.') },
+  { value: 'week', label: t('Weekly average', 'Weekgemiddelde'), sub: t('Spread over the days left in the week.', 'Verdeeld over de resterende dagen van de week.') },
+];
 
 /** Strip server-only fields so a saved profile can be sent back as is. */
 function input(p: Profile): ProfileInput {
@@ -511,17 +517,42 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
 
       <section className="section stack" aria-label={t('Over the week', 'Over de week')}>
         <h2>{t('Over the week', 'Over de week')}</h2>
-        <label className="row" style={{ gap: 12 }}>
-          <input type="checkbox" checked={p.weekAverage} onChange={(e) => set('weekAverage', e.target.checked)} />
-          <span>{t('Weekly average: make up for eating more or less on the days left in the week', 'Weekgemiddelde: meer of minder eten verrekenen met de resterende dagen van de week')}</span>
-        </label>
-        {p.weekAverage && (
-          <p className="faint small" style={{ margin: 0 }}>
-            {t(
-              'Eat 600 kcal more on Monday, and the six days after get 100 kcal less each; eat less, and they get more. Only days you logged completely count, at most 300 kcal a day either way. Every Monday starts fresh, so what you eat on Sunday is not made up for. Today shows when it applies.',
-              'Eet je maandag 600 kcal meer, dan krijgen de zes dagen erna elk 100 kcal minder; eet je minder, dan krijgen ze meer. Alleen volledig gelogde dagen tellen, maximaal 300 kcal per dag omhoog of omlaag. Elke maandag begint opnieuw, dus wat je op zondag meer of minder eet, wordt niet verrekend. Vandaag laat zien wanneer het meetelt.',
-            )}
-          </p>
+        <div className="field">
+          <span id="carry-mode">{t('Make up for eating more or less', 'Meer of minder eten verrekenen')}</span>
+          <div className="list" role="radiogroup" aria-labelledby="carry-mode">
+            {CARRY_MODES().map((o) => (
+              <button key={o.value} type="button" className="list-row" role="radio" aria-checked={p.carryMode === o.value} onClick={() => set('carryMode', o.value)}>
+                <div className="grow">
+                  <div className="title">{o.label}</div>
+                  <div className="sub">{o.sub}</div>
+                </div>
+                <span className={`radio${p.carryMode === o.value ? ' on' : ''}`} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        </div>
+        {p.carryMode !== 'off' && (
+          <div className="field">
+            <span id="carry-max">{p.carryMode === 'day' ? t('At most to the next day', 'Hoogstens naar de volgende dag') : t('At most a day', 'Hoogstens per dag')}</span>
+            <div className="chips wrap" role="group" aria-labelledby="carry-max">
+              {CARRY_KCAL.map((k) => (
+                <button key={k} type="button" aria-pressed={p.carryMaxKcal === k} onClick={() => set('carryMaxKcal', k)}>
+                  {k} kcal
+                </button>
+              ))}
+            </div>
+            <p className="faint small" style={{ margin: 0 }}>
+              {p.carryMode === 'day'
+                ? t(
+                    `Target 1800 and you eat 2400: the next day gets ${Math.min(600, p.carryMaxKcal)} kcal less (${1800 - Math.min(600, p.carryMaxKcal)} kcal); eat less, and it gets more. What goes past ${p.carryMaxKcal} kcal is let go. Only days you logged completely count. Today shows when it applies.`,
+                    `Doel 1800 en je eet 2400: de volgende dag krijg je ${Math.min(600, p.carryMaxKcal)} kcal minder (${1800 - Math.min(600, p.carryMaxKcal)} kcal); eet je minder, dan krijg je meer. Wat boven ${p.carryMaxKcal} kcal uitkomt, laten we gaan. Alleen volledig gelogde dagen tellen. Vandaag laat zien wanneer het meetelt.`,
+                  )
+                : t(
+                    `Eat 600 kcal more on Monday, and the six days after get 100 kcal less each; eat less, and they get more. Only days you logged completely count, at most ${p.carryMaxKcal} kcal a day either way. Every Monday starts fresh, so what you eat on Sunday is not made up for. Today shows when it applies.`,
+                    `Eet je maandag 600 kcal meer, dan krijgen de zes dagen erna elk 100 kcal minder; eet je minder, dan krijgen ze meer. Alleen volledig gelogde dagen tellen, maximaal ${p.carryMaxKcal} kcal per dag omhoog of omlaag. Elke maandag begint opnieuw, dus wat je op zondag meer of minder eet, wordt niet verrekend. Vandaag laat zien wanneer het meetelt.`,
+                  )}
+            </p>
+          </div>
         )}
         <div className="field">
           <span>{t('Higher days', 'Hogere dagen')}</span>
