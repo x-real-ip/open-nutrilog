@@ -11,7 +11,7 @@ const { config } = await import('../config.ts');
 const { openDb, closeDb, run, one } = await import('../db.ts');
 const { initAuth } = await import('../auth.ts');
 const { buildApp } = await import('../app.ts');
-const { parsePicnicNutrition, servingFrom, setPicnicApi, PicnicAuthError } = await import('../services/picnic.ts');
+const { parsePicnicNutrition, readSections, servingFrom, setPicnicApi, PicnicAuthError } = await import('../services/picnic.ts');
 
 await openDb(testDb.url);
 await initAuth();
@@ -62,6 +62,25 @@ Natrium: 4 mg`)!;
   assert.equal(r.per100.fibre, 0.4);
   assert.equal(r.per100.salt, 0.01);
   assert.equal(parsePicnicNutrition('Ingrediënten: melk, cultuur'), null, 'no energy, no values');
+});
+
+test('nutrition: the table rows of a product page, with energy in two rows', () => {
+  const rows = [
+    { label: 'Per 100 ml', value: null },
+    { label: 'Energie', value: '206 kJ /' },
+    { label: 'Energie', value: '49 kcal' },
+    { label: 'Vetten', value: '1,5 g' },
+    { label: 'waarvan verzadigde vetzuren', value: '<0,5 g' },
+    { label: 'Eiwitten', value: '3,4g' },
+  ];
+  // The section's own text has every label and value on its own line.
+  const content = rows.flatMap((r) => (r.value === null ? [r.label] : [r.label, r.value])).join('\n');
+  const sections = readSections([{ title: 'Ingrediënten', content: 'Melk' }, { title: 'Voedingswaarde', content }], rows);
+  assert.equal(sections[0].content, 'Melk');
+  const r = parsePicnicNutrition(sections[1].content)!;
+  assert.equal(r.unit, 'ml');
+  assert.deepEqual([r.per100.kcal, r.per100.fat, r.per100.satFat, r.per100.protein], [49, 1.5, 0, 3.4]);
+  assert.equal(readSections([{ title: 'Voedingswaarde', content: 'Energie: 10 kcal' }], [])[0].content, 'Energie: 10 kcal', 'no table: the text itself');
 });
 
 test('servings from the pack size', () => {
