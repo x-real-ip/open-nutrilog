@@ -4,7 +4,7 @@
 // (settings key 'picnic'); your password is never stored and the key never reaches the browser. Products read from
 // Picnic are kept like the Open Food Facts cache (source 'picnic').
 import { config } from '../config.ts';
-import picnicApi from 'picnic-api';
+import PicnicClient from 'picnic-api';
 import type { PicnicArticle, PicnicImport, PicnicStatus } from '../../shared/types.ts';
 import { KJ_PER_KCAL, round, type Nutrients } from '../../shared/nutrition.ts';
 import { all, getSetting, one, run } from '../db.ts';
@@ -35,23 +35,35 @@ export interface PicnicApi {
   product(authKey: string, id: string): Promise<PicnicProductPage>;
 }
 
+/** The title of the section with nutrition values. */
+const NUTRITION_TITLE = /voedingswaarde|nutri/i;
+
 /** Thrown when Picnic no longer accepts the stored key. */
 export class PicnicAuthError extends Error {}
-
-const PicnicClient = ((picnicApi as unknown as { default?: unknown }).default ?? picnicApi) as new (o: { countryCode: string; authKey?: string; url?: string }) => any;
 
 /** A client for the Dutch store, with the given key; the base URL only changes in tests. */
 const client = (authKey?: string) => new PicnicClient({ countryCode: 'NL', authKey, ...(config.picnic.baseUrl ? { url: config.picnic.baseUrl } : {}) });
 
 function isAuthProblem(err: unknown): boolean {
+  // Picnic's own message replaces the status in the error text, so look at the status itself.
+  if (PicnicClient.isPicnicApiError(err) && (err.status === 401 || err.status === 403)) return true;
   // "User must verify their second factor": the key is from before the 2FA step, so it can't be used.
   return /\b(401|403)\b|unauthori[sz]ed|AUTH_INVALID|auth key|second factor/i.test(String((err as Error)?.message ?? err));
+}
+
+/**
+ * The info sections, with the nutrition table as "label: value" lines: in the section's own text every label and
+ * value is on a line of its own, which parsePicnicNutrition can't pair up.
+ */
+export function readSections(sections: { title: string; content: string }[], rows: { label: string; value: string | null }[]): PicnicProductPage['sections'] {
+  const table = rows.map((r) => (r.value === null ? r.label : `${r.label}: ${r.value}`)).join('\n');
+  return sections.map((s) => ({ title: s.title, content: table && NUTRITION_TITLE.test(s.title) ? table : s.content }));
 }
 
 const real: PicnicApi = {
   async login(email, password) {
     const r = await client().auth.login(email, password);
-    return { authKey: r.authKey, needs2fa: Boolean(r.second_factor_authentication_required) };
+    return { authKey: r.authKey, needs2fa: Boolean(r.secondFactorAuthenticationRequired) };
   },
   async send2fa(authKey, channel) {
     await client(authKey).auth.generate2FACode(channel);
@@ -65,14 +77,16 @@ const real: PicnicApi = {
   async deliveries(authKey, count) {
     const c = client(authKey);
     try {
-      const list = ((await c.delivery.getDeliveries(['COMPLETED'])) ?? []).slice(0, count);
+      // Summaries come newest first.
+      const list = (await c.delivery.getDeliverySummaries(['COMPLETED'])).slice(0, count);
       const out: PicnicDelivery[] = [];
       for (const d of list) {
-        const detail = await c.delivery.getDelivery(d.delivery_id);
-        const articles = (detail.orders ?? []).flatMap((o: any) =>
-          (o.items ?? []).flatMap((line: any) => (line.items ?? []).map((a: any) => ({ id: String(a.id), name: String(a.name), unitQuantity: String(a.unit_quantity ?? '') }))),
-        );
-        out.push({ id: d.delivery_id, deliveredAt: d.delivery_time?.start ?? null, articles });
+        const detail = await c.delivery.getDelivery(d.id);
+        const articles = detail.orders
+          .flatMap((o) => o.items)
+          .filter((line) => line.productId)
+          .map((line) => ({ id: line.productId, name: line.name, unitQuantity: line.unitQuantity }));
+        out.push({ id: d.id, deliveredAt: d.windowStart, articles });
       }
       return out;
     } catch (err) {
@@ -82,8 +96,8 @@ const real: PicnicApi = {
   },
   async product(authKey, id) {
     try {
-      const p = await client(authKey).catalog.getProductDetails(id);
-      return { name: p.name, brand: p.brand, unitQuantity: p.unitQuantity ?? '', sections: (p.infoSections ?? []).map((s: any) => ({ title: s.title, content: s.content })) };
+      const p = await client(authKey).catalog.getProduct(id);
+      return { name: p.name, brand: p.brand, unitQuantity: p.unitQuantity, sections: readSections(p.infoSections, p.nutritionRows) };
     } catch (err) {
       if (isAuthProblem(err)) throw new PicnicAuthError(String(err));
       throw err;
@@ -339,7 +353,7 @@ export async function picnicImport(id: string, lang: Lang): Promise<PicnicImport
   if (existing && Date.now() - Date.parse(existing.fetched_at) < 30 * 86_400_000) return { product: (await getProduct(existing.id, lang))!, draft: null };
 
   const page = await withAuth((key) => api.product(key, id));
-  const section = page.sections.find((s) => /voedingswaarde|nutri/i.test(s.title));
+  const section = page.sections.find((s) => NUTRITION_TITLE.test(s.title));
   const parsed = section ? parsePicnicNutrition(section.content) : null;
   const serving = servingFrom(page.unitQuantity);
   const unit = parsed?.unit ?? serving?.unit ?? 'g';

@@ -2,7 +2,8 @@
 // subscription is a settings row too (`push:<hash of the endpoint>`): they belong to devices, not to your data, so
 // they stay out of exports like the rest of the settings.
 import crypto from 'node:crypto';
-import webpush, { type PushSubscription } from 'web-push';
+import * as webpush from 'web-push';
+import type { PushSubscription } from 'web-push';
 import { config } from '../config.ts';
 import { all, ensureSetting, run } from '../db.ts';
 

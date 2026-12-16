@@ -24,7 +24,7 @@ const server = http.createServer((req, res) => {
     // Everything else needs the key from after the 2FA step, as at Picnic.
     if (key !== 'key-after-2fa') return json(403, { error: { code: 'UNAUTHORIZED', message: 'User must verify their second factor' } });
     if (path === '/deliveries/summary') return json(200, [{ delivery_id: 'd1', delivery_time: { start: '2026-11-26T17:00:00Z' } }]);
-    if (path === '/deliveries/d1') return json(200, { orders: [{ items: [{ items: [{ id: 's100', name: 'Magere kwark', unit_quantity: '500 g' }] }] }] });
+    if (path === '/deliveries/d1') return json(200, { delivery_id: 'd1', orders: [{ id: 'o1', items: [{ id: 'l1', items: [{ id: 's100', name: 'Magere kwark', unit_quantity: '500 g' }] }] }] });
     return json(404, { error: { message: 'not found' } });
   });
 });
