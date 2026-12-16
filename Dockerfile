@@ -1,7 +1,7 @@
 # One image: Fastify serves both the API and the built PWA.
 
 # --- Build the PWA ---
-FROM docker.io/library/node:22-alpine AS web
+FROM docker.io/library/node:26-alpine AS web
 WORKDIR /app
 COPY shared ./shared
 COPY web/package.json web/package-lock.json ./web/
@@ -10,7 +10,7 @@ COPY web ./web
 RUN npm --prefix web run build
 
 # --- Runtime ---
-FROM docker.io/library/node:22-alpine
+FROM docker.io/library/node:26-alpine
 # Set by CI from the release tag (v1.2.3 → 1.2.3); shown in the app.
 ARG APP_VERSION=dev
 ENV NODE_ENV=production \
