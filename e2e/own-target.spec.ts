@@ -44,6 +44,16 @@ for (const lang of ['en', 'nl'] as const) {
     expect([profile.kcalOverride, profile.carryMode, profile.carryMaxKcal]).toEqual([2100, 'day', 300]);
 
     const budget = page.getByRole('region', { name: T('Today’s budget', 'Budget van vandaag') });
+    // Nothing logged yesterday: Today says that nothing came along, and why.
+    await page.goto('/today');
+    await expect(budget).toContainText(
+      T('Nothing carried over from yesterday: it isn’t logged, or it is marked as not complete.', 'Niets meegenomen van gisteren: die dag is niet gelogd of gemarkeerd als niet compleet.'),
+    );
+    // The energy balance: eaten against what the day burns (resting energy and daily activity, not the own target).
+    const balance = page.getByRole('region', { name: T('Energy balance', 'Energiebalans') });
+    await expect(balance).toContainText('2422');
+    await expect(balance).toContainText('−2422');
+    await expect(balance).toContainText(T('Burned: resting energy 1730 + daily activity 692 kcal.', 'Verbruik: ruststofwisseling 1730 + dagelijkse activiteit 692 kcal.'));
     // Yesterday 1000 kcal over its 2100: today gets 300 less (the limit), and Today says why.
     await request.put(`/api/diary/entries/${crypto.randomUUID()}`, {
       data: { day: addDays(today, -1), mealId: 3, productId: null, amount: 3100, unit: 'kcal', quick: { name: 'Feest', kcal: 3100, protein: 100, carbs: null, fat: null } },

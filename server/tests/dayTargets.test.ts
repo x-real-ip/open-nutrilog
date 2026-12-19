@@ -348,6 +348,10 @@ test('weekly average and an own target through the API; the week report measures
   assert.deepEqual(r.days.slice(0, 3).map((d: any) => d.targetKcal), [1982, 1882, 1862]);
   assert.equal(r.balanceKcal, 600);
   assert.equal(r.avgTargetKcal, 1982);
+  // The energy balance is measured against what the day burns (maintenance and training), not the target.
+  assert.deepEqual(r.days.slice(0, 2).map((d: any) => d.burnKcal), [2422, 2422]);
+  assert.equal(r.energyBalanceKcal, 2582 - 2422);
+  assert.equal((await call('GET', `/api/targets/${addDays(wk, 1)}`)).body.target.burnKcal, 2422, 'making up for other days leaves the burn alone');
 
   // A day in a week still to come starts fresh: the whole week ahead of it.
   const nextMonday = addDays(weekStart(today), 7);

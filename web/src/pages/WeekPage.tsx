@@ -100,6 +100,14 @@ export default function WeekPage() {
                 <div className="label">{t('training days', 'trainingsdagen')}</div>
               </div>
             </div>
+            {r.energyBalanceKcal !== null && (
+              <p className="muted small" style={{ margin: 0 }} aria-label={t('Energy balance', 'Energiebalans')}>
+                {t(
+                  `Energy balance (eaten minus burned, over the complete days): ${signed(r.energyBalanceKcal, kcal)}.`,
+                  `Energiebalans (gegeten min verbruikt, over de volledige dagen): ${signed(r.energyBalanceKcal, kcal)}.`,
+                )}
+              </p>
+            )}
             {r.avgProteinG !== null && (
               <p className="muted small" style={{ margin: 0 }}>
                 {t(
@@ -121,6 +129,7 @@ export default function WeekPage() {
                 value: d.kcal,
                 detail: [
                   d.targetKcal ? `${kcal(d.kcal)} / ${kcal(d.targetKcal)}` : kcal(d.kcal),
+                  d.logged && d.burnKcal !== null ? t(`balance ${signed(d.kcal - d.burnKcal, kcal)}`, `balans ${signed(d.kcal - d.burnKcal, kcal)}`) : null,
                   d.isTrainingDay ? t('training', 'training') : null,
                   d.incomplete ? t('not complete', 'niet compleet') : null,
                 ]

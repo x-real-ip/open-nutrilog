@@ -6,7 +6,7 @@ import { api } from '../api.ts';
 import { BarChart, LineChart } from '../components/Charts.tsx';
 import { ErrorState, Loading, toast, useLoad } from '../components/ui.tsx';
 import { parseNumber } from '../food.ts';
-import { addDaysTo, dateWithYear, grams, kcal, kg, num, shortDate } from '../format.ts';
+import { addDaysTo, dateWithYear, grams, kcal, kg, num, shortDate, signed } from '../format.ts';
 import { t } from '../i18n.ts';
 
 const RANGES = [28, 56, 91];
@@ -189,7 +189,13 @@ export default function ProgressPage() {
               data={p.days.map((d) => ({
                 label: shortDate(d.date),
                 value: d.kcal,
-                detail: d.targetKcal ? `${kcal(d.kcal)} / ${kcal(d.targetKcal)}${d.isTrainingDay ? ` · ${t('training', 'training')}` : ''}` : kcal(d.kcal),
+                detail: [
+                  d.targetKcal ? `${kcal(d.kcal)} / ${kcal(d.targetKcal)}` : kcal(d.kcal),
+                  d.logged && d.burnKcal !== null ? t(`balance ${signed(d.kcal - d.burnKcal, kcal)}`, `balans ${signed(d.kcal - d.burnKcal, kcal)}`) : null,
+                  d.isTrainingDay ? t('training', 'training') : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
               }))}
               reference={p.days.map((d) => d.targetKcal)}
             />

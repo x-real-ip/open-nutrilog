@@ -17,7 +17,7 @@ import { QuickAddSheet } from '../components/QuickAddSheet.tsx';
 import { MealSuggestionsStrip } from '../components/Suggestions.tsx';
 import { ErrorState, Loading, toast, useLoad } from '../components/ui.tsx';
 import { amountLabel, macroLine } from '../food.ts';
-import { addDaysTo, dayInText, dayLabel, daysFromToday, kcal, longDate } from '../format.ts';
+import { addDaysTo, dayInText, dayLabel, daysFromToday, kcal, longDate, signed } from '../format.ts';
 import { t } from '../i18n.ts';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -82,6 +82,7 @@ export default function DiaryPage() {
   const dayGoal = goal.data?.target?.kcal ?? null;
   const eatenKcal = Math.round(view.totals.kcal);
   const overBy = dayGoal ? eatenKcal - dayGoal : 0;
+  const burn = goal.data?.target?.burnKcal ?? null;
   // Which day you are logging for, at a glance: today has a soft green tint, a day ahead a soft yellow one.
   const diff = daysFromToday(day, info.today);
   const kind = diff === 0 ? 'today' : diff > 0 ? 'future' : 'past';
@@ -209,6 +210,12 @@ export default function DiaryPage() {
               )}
               <span className="muted">{macroLine(view.totals)}</span>
             </div>
+            {burn !== null && (
+              // Eaten against what the day burns (resting energy, daily activity, training): the energy balance.
+              <div className="muted small" aria-label={t('Energy balance', 'Energiebalans')}>
+                {t(`Burned ${kcal(burn)} · balance ${signed(eatenKcal - burn, kcal)}`, `Verbruik ${kcal(burn)} · balans ${signed(eatenKcal - burn, kcal)}`)}
+              </div>
+            )}
           </>
         ) : (
           <div className="muted small">{macroLine(view.totals)}</div>

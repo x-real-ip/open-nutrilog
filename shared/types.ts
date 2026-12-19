@@ -274,6 +274,8 @@ export interface DayTarget {
   phaseAdjust: number;
   restKcal: number;
   workoutKcal: number;
+  /** What the day burns: resting energy, daily activity and training. Eaten minus this is the energy balance. */
+  burnKcal: number;
   isTrainingDay: boolean;
   floorHit: boolean;
   /** Making up for earlier days (next day or weekly average), when it is on. */
@@ -318,6 +320,8 @@ export interface ProgressDay {
   logged: boolean;
   incomplete: boolean;
   targetKcal: number | null;
+  /** What the day burns (resting energy, daily activity, training); null without a complete profile. */
+  burnKcal: number | null;
   isTrainingDay: boolean;
 }
 
@@ -368,6 +372,8 @@ export interface WeekReport {
   avgTargetKcal: number | null;
   /** Eaten minus target, added up over the complete days: below zero is under target. */
   balanceKcal: number | null;
+  /** Eaten minus burned, added up over the complete days: below zero is a deficit. */
+  energyBalanceKcal: number | null;
   avgProteinG: number | null;
   avgCarbsG: number | null;
   avgFatG: number | null;
