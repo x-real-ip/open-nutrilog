@@ -265,6 +265,22 @@ const migrations: string[] = [
   `
   ALTER TABLE fasts ADD COLUMN IF NOT EXISTS planned_end_at timestamptz;
   `,
+  // 11: a day counts once you tick it as complete, instead of counting until you mark it incomplete. Every day logged
+  // so far that wasn't marked incomplete counted, so it is ticked as complete; the old column goes.
+  `
+  ALTER TABLE day_marks ADD COLUMN IF NOT EXISTS complete boolean NOT NULL DEFAULT false;
+  DO $$
+  BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_name = 'day_marks' AND column_name = 'incomplete' AND table_schema = current_schema()) THEN
+      UPDATE day_marks SET complete = (NOT incomplete AND day <= current_date);
+      INSERT INTO day_marks (day, training, complete, updated_at)
+        SELECT DISTINCT day, NULL::boolean, true, now() FROM diary_entries WHERE day <= current_date
+        ON CONFLICT (day) DO NOTHING;
+      ALTER TABLE day_marks DROP COLUMN incomplete;
+    END IF;
+  END $$;
+  `,
 ];
 
 let pool: pg.Pool | null = null;

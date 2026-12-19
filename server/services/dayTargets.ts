@@ -46,24 +46,24 @@ function bodyOf(p: Profile, weightKg: number): Body {
 
 // ---------- Day marks ----------
 
-export const markSchema = z.object({ training: z.boolean().nullable().optional(), incomplete: z.boolean().optional() }).strict();
+export const markSchema = z.object({ training: z.boolean().nullable().optional(), complete: z.boolean().optional() }).strict();
 
 export async function getMarks(from: string, to: string, db: Queryable = getPool()): Promise<Map<string, DayMark>> {
-  const rows = await all<{ day: string; training: boolean | null; incomplete: boolean }>('SELECT day, training, incomplete FROM day_marks WHERE day BETWEEN $1 AND $2', [from, to], db);
-  return new Map(rows.map((r) => [r.day, { training: r.training, incomplete: r.incomplete }]));
+  const rows = await all<{ day: string; training: boolean | null; complete: boolean }>('SELECT day, training, complete FROM day_marks WHERE day BETWEEN $1 AND $2', [from, to], db);
+  return new Map(rows.map((r) => [r.day, { training: r.training, complete: r.complete }]));
 }
 
 export async function setMark(day: string, raw: unknown): Promise<DayMark> {
   daySchema.parse(day);
   const input = markSchema.parse(raw);
-  const current = (await getMarks(day, day)).get(day) ?? { training: null, incomplete: false };
-  const next: DayMark = { training: input.training === undefined ? current.training : input.training, incomplete: input.incomplete ?? current.incomplete };
-  if (next.training === null && !next.incomplete) await run('DELETE FROM day_marks WHERE day = $1', [day]);
+  const current = (await getMarks(day, day)).get(day) ?? { training: null, complete: false };
+  const next: DayMark = { training: input.training === undefined ? current.training : input.training, complete: input.complete ?? current.complete };
+  if (next.training === null && !next.complete) await run('DELETE FROM day_marks WHERE day = $1', [day]);
   else
     await run(
-      `INSERT INTO day_marks (day, training, incomplete, updated_at) VALUES ($1, $2, $3, now())
-       ON CONFLICT (day) DO UPDATE SET training = excluded.training, incomplete = excluded.incomplete, updated_at = now()`,
-      [day, next.training, next.incomplete],
+      `INSERT INTO day_marks (day, training, complete, updated_at) VALUES ($1, $2, $3, now())
+       ON CONFLICT (day) DO UPDATE SET training = excluded.training, complete = excluded.complete, updated_at = now()`,
+      [day, next.training, next.complete],
     );
   return next;
 }
@@ -142,7 +142,7 @@ export async function currentMaintenance(p: Profile, todayDay: string, weights?:
     days.push({
       date: d,
       kcal: intake.get(d)?.kcal ?? null,
-      incomplete: marks.get(d)?.incomplete ?? false,
+      complete: marks.get(d)?.complete ?? false,
       workoutKcal: w ? workoutEnergy(p.metStrength, weightOn(d, ws, kg)!, w.minutes, p.workoutEnergyShare) : 0,
     });
   }
@@ -217,8 +217,8 @@ export const CARRY_CHAIN_DAYS = 28;
 /**
  * Next day: each complete day before `day` moves the next one's target by what it ate over or under the target it
  * was shown (so with its own carry). The chain starts on the first complete day after a gap (a day not logged, or
- * marked incomplete), at most 28 days back, and only finished days (before today) count. Only gathers;
- * carryNextDay() works out each step. null: the day before doesn't count (still going, not logged, incomplete).
+ * not ticked as complete), at most 28 days back, and only finished days (before today) count. Only gathers;
+ * carryNextDay() works out each step. null: the day before doesn't count (still going, not logged, not ticked as complete).
  */
 function nextDayCarry(day: string, now: string, eaten: (d: string) => number | null, targetKcal: (d: string, carry: Carry | null) => number, max: number): Carry | null {
   const prev = addDays(day, -1);
@@ -247,10 +247,10 @@ function carryFrom(day: string, now: string, baseKcal: Map<string, number>, eate
   return carryOver(past, daysBetween(ref, addDays(start, 6)) + 1, max);
 }
 
-/** What counts as eaten for making up: a logged day that isn't marked incomplete. */
+/** What counts as eaten for making up: a logged day ticked as complete. */
 const eatenOf = (intake: Awaited<ReturnType<typeof intakeByDay>>, marks: Map<string, DayMark>) => (d: string) => {
   const i = intake.get(d);
-  return i?.n && !marks.get(d)?.incomplete ? i.kcal : null;
+  return i?.n && marks.get(d)?.complete ? i.kcal : null;
 };
 
 /** The target for one day, with how it was built. Without sex, age, height and weight there is no target yet. */
@@ -260,7 +260,7 @@ export async function targetFor(day: string, changes: Partial<Pick<Profile, 'pha
   // `changes` shows what a different phase would give (the coach's suggestion), without saving anything.
   const p = saved ? { ...saved, ...changes } : null;
   const lang = langOf(p);
-  const mark = (await getMarks(day, day)).get(day) ?? { training: null, incomplete: false };
+  const mark = (await getMarks(day, day)).get(day) ?? { training: null, complete: false };
   const ws = await weighIns();
   const missing = missingFields(p, ws.length > 0);
   if (!p || missing.length) return { day, target: null, missing, mark, adaptive: null, meals: [] };
@@ -310,7 +310,8 @@ export interface DaySummary {
   carbsG: number;
   fatG: number;
   logged: boolean;
-  incomplete: boolean;
+  /** Ticked as complete in the diary; only complete days count. */
+  complete: boolean;
   /** The day's target, with making up for other days when that is on. */
   targetKcal: number | null;
   /** The day's own target, without making up for other days: what the week is measured against. */
@@ -388,7 +389,7 @@ export async function daySummaries(from: string, to: string): Promise<{ days: Da
       carbsG: Math.round(i?.carbs ?? 0),
       fatG: Math.round(i?.fat ?? 0),
       logged: Boolean(i?.n),
-      incomplete: mark?.incomplete ?? false,
+      complete: mark?.complete ?? false,
       targetKcal: target?.kcal ?? null,
       baseTargetKcal: base?.kcal ?? null,
       targetProteinG: target?.proteinG ?? null,
@@ -413,7 +414,7 @@ export async function progress(numDays: number): Promise<ProgressResponse> {
     carbsG: d.carbsG,
     fatG: d.fatG,
     logged: d.logged,
-    incomplete: d.incomplete,
+    complete: d.complete,
     targetKcal: d.targetKcal,
     burnKcal: d.maintenanceKcal,
     isTrainingDay: d.isTrainingDay,
@@ -431,7 +432,7 @@ export async function progress(numDays: number): Promise<ProgressResponse> {
   for (const d of days) {
     const key = weekStart(d.date);
     const w = weekMap.get(key) ?? { kcal: [], target: [] };
-    if (d.logged && !d.incomplete) {
+    if (d.logged && d.complete) {
       w.kcal.push(d.kcal);
       if (d.targetKcal !== null) w.target.push(d.targetKcal);
     }
@@ -441,7 +442,7 @@ export async function progress(numDays: number): Promise<ProgressResponse> {
   const weeks = [...weekMap.entries()].map(([weekStartDay, w]) => ({ weekStart: weekStartDay, avgKcal: avg(w.kcal), avgTargetKcal: avg(w.target), loggedDays: w.kcal.length }));
 
   // Averages over the last 7 complete logged days before today.
-  const recent = days.filter((d) => d.date < now && d.logged && !d.incomplete).slice(-7);
+  const recent = days.filter((d) => d.date < now && d.logged && d.complete).slice(-7);
   const averages = recent.length
     ? {
         days: recent.length,

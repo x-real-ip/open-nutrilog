@@ -7,7 +7,7 @@ import { api, onQueueChange, withPending } from '../api.ts';
 import { FastingCard } from '../components/FastingCard.tsx';
 import { ErrorState, Loading, toast, useLoad } from '../components/ui.tsx';
 import { IconChevron } from '../components/Icons.tsx';
-import { grams, kcal, kg, longDate, num, signed, versionLabel } from '../format.ts';
+import { addDaysTo, grams, kcal, kg, longDate, num, signed, versionLabel } from '../format.ts';
 import { t } from '../i18n.ts';
 
 /** A ring that fills as the day's target is eaten; red when over. */
@@ -99,6 +99,20 @@ export default function TodayPage() {
   );
   // Last week at a glance; loaded separately, so the page never waits for it.
   const week = useLoad(() => api.weekReport(), [info.today]);
+  // Only days ticked as complete count, so Today asks about yesterday; loaded separately, so the page never waits for it.
+  const yesterday = addDaysTo(info.today, -1);
+  const prev = useLoad(() => Promise.all([api.day(yesterday), api.target(yesterday)]), [yesterday]);
+  const markYesterday = async () => {
+    try {
+      const mark = await api.setMark(yesterday, { complete: true });
+      if (prev.data) prev.setData([prev.data[0], mark]);
+      // Making up for other days and the weekly report follow it.
+      void reload();
+      void week.reload();
+    } catch (err) {
+      toast((err as Error).message);
+    }
+  };
 
   if (loading && !data) return <Loading />;
   if (error && !data) return <ErrorState message={error} onRetry={reload} />;
@@ -187,6 +201,25 @@ export default function TodayPage() {
         <section className="section panel day-total" aria-label={t('Eaten today', 'Vandaag gegeten')}>
           <div className="muted small">{t('Eaten today', 'Vandaag gegeten')}</div>
           <div className="value num">{kcal(eaten.kcal)}</div>
+        </section>
+      )}
+
+      {prev.data && prev.data[0].entries.length > 0 && !prev.data[1].mark.complete && (
+        <section className="section panel stack" aria-label={t('Yesterday', 'Gisteren')}>
+          <p style={{ margin: 0 }}>
+            {t(
+              'Did you log everything yesterday? Only days you tick as complete count for your own maintenance, making up for other days and the weekly report.',
+              'Heb je gisteren alles gelogd? Alleen dagen die je als compleet aanvinkt, tellen mee voor je eigen onderhoud, het verrekenen van andere dagen en het weekoverzicht.',
+            )}
+          </p>
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn primary" onClick={() => void markYesterday()}>
+              {t('Yes, all logged', 'Ja, alles gelogd')}
+            </button>
+            <Link className="btn" to={`/diary/${yesterday}`}>
+              {t('Open the diary', 'Dagboek openen')}
+            </Link>
+          </div>
         </section>
       )}
 
@@ -300,8 +333,8 @@ function CarryNotice({ carry, mode }: { carry: DayTarget['carry']; mode: 'day' |
   const text = () => {
     if (!carry)
       return t(
-        'Nothing carried over from yesterday: it isn’t logged, or it is marked as not complete.',
-        'Niets meegenomen van gisteren: die dag is niet gelogd of gemarkeerd als niet compleet.',
+        'Nothing carried over from yesterday: it isn’t logged, or not ticked as complete.',
+        'Niets meegenomen van gisteren: die dag is niet gelogd of niet als compleet aangevinkt.',
       );
     const over = carry.balance > 0;
     const moved = Math.abs(carry.perDay);

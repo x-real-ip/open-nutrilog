@@ -131,7 +131,7 @@ export default function WeekPage() {
                   d.targetKcal ? `${kcal(d.kcal)} / ${kcal(d.targetKcal)}` : kcal(d.kcal),
                   d.logged && d.burnKcal !== null ? t(`balance ${signed(d.kcal - d.burnKcal, kcal)}`, `balans ${signed(d.kcal - d.burnKcal, kcal)}`) : null,
                   d.isTrainingDay ? t('training', 'training') : null,
-                  d.incomplete ? t('not complete', 'niet compleet') : null,
+                  d.logged && !d.complete && d.date < info.today ? t('not ticked as complete', 'niet als compleet aangevinkt') : null,
                 ]
                   .filter(Boolean)
                   .join(' · '),
@@ -159,8 +159,8 @@ export default function WeekPage() {
 
           <p className="faint small">
             {t(
-              'Averages count only days you logged completely; a day you marked as incomplete in the diary is left out, and so is today until it is over. Protein counts as reached from 95 % of the target.',
-              'Gemiddelden tellen alleen dagen die je volledig hebt gelogd; een dag die je in het dagboek als onvolledig markeert, telt niet mee, en vandaag ook niet zolang die nog bezig is. Eiwit telt als gehaald vanaf 95 % van het doel.',
+              'Averages count only days you ticked as complete in the diary (“I logged everything this day”); today counts once it is over. Protein counts as reached from 95 % of the target.',
+              'Gemiddelden tellen alleen dagen die je in het dagboek als compleet hebt aangevinkt („Ik heb deze dag alles gelogd”); vandaag telt pas als die voorbij is. Eiwit telt als gehaald vanaf 95 % van het doel.',
             )}
           </p>
         </>

@@ -8,7 +8,7 @@ process.env.WEB_DIR = '/nonexistent';
 const testDb = await startTestDb();
 
 const { config } = await import('../config.ts');
-const { openDb, closeDb, run } = await import('../db.ts');
+const { openDb, closeDb, run, all } = await import('../db.ts');
 const { initAuth } = await import('../auth.ts');
 const { buildApp } = await import('../app.ts');
 const { addDays } = await import('../services/days.ts');
@@ -40,12 +40,18 @@ beforeEach(async () => {
   today = (await call('GET', '/api/info')).body.today;
 });
 
-async function eat(day: string, kcal: number, protein = 100, name = 'x') {
+/** Logs food on a day and, unless told otherwise, ticks the day as complete (only complete days count). */
+async function eat(day: string, kcal: number, protein = 100, name = 'x', complete = true) {
   await run(
     `INSERT INTO diary_entries (id, day, meal_id, name, amount, unit, quantity, kcal, protein, carbs, fat, created_at, updated_at)
      VALUES ($1, $2, 1, $4, $3, 'kcal', 0, $3, $5, 250, 80, now(), now())`,
     [crypto.randomUUID(), day, kcal, name, protein],
   );
+  if (complete)
+    await run(
+      `INSERT INTO day_marks (day, training, complete, updated_at) VALUES ($1, NULL, true, now()) ON CONFLICT (day) DO UPDATE SET complete = true`,
+      [day],
+    );
 }
 
 test('no target until sex, age, height and weight are known', async () => {
@@ -176,8 +182,8 @@ test('adaptive maintenance after 28 days of stable weight on 2600 kcal, at most 
   assert.equal(r.adaptive.base, 2572);
   assert.equal(r.target.kcal, 2572 - 440);
 
-  // Incomplete days are left out: mark enough of them and it falls back to the formula.
-  for (let i = 1; i <= 20; i++) await call('PUT', `/api/days/${addDays(today, -i)}/mark`, { incomplete: true });
+  // Days not ticked as complete are left out: untick enough of them and it falls back to the formula.
+  for (let i = 1; i <= 20; i++) await call('PUT', `/api/days/${addDays(today, -i)}/mark`, { complete: false });
   r = (await call('GET', `/api/targets/${today}`)).body;
   assert.equal(r.adaptive.status, 'not_enough');
   assert.equal(r.target.kcal, 1982);
@@ -288,8 +294,10 @@ test('week report: last week by default; complete days only; protein days; trend
   await eat(addDays(wk, 1), 1500);
   await eat(addDays(wk, 1), 300, 0, '{"en":"Cake","nl":"Taart"}');
   await eat(addDays(wk, 2), 2100);
-  await call('PUT', `/api/days/${addDays(wk, 2)}/mark`, { incomplete: true });
+  await call('PUT', `/api/days/${addDays(wk, 2)}/mark`, { complete: false });
   await eat(addDays(wk, 3), 1900, 170);
+  // Logged but never ticked as complete: it doesn't count either.
+  await eat(addDays(wk, 4), 900, 100, 'x', false);
 
   const r = (await call('GET', '/api/week-report')).body;
   assert.equal(r.weekStart, wk);
@@ -297,7 +305,7 @@ test('week report: last week by default; complete days only; protein days; trend
   assert.equal(r.previous, addDays(wk, -7));
   assert.equal(r.next, weekStart(today));
   assert.equal(r.days.length, 7);
-  assert.deepEqual([r.daysSoFar, r.loggedDays, r.completeDays], [7, 4, 3], 'the incomplete day is logged but not complete');
+  assert.deepEqual([r.daysSoFar, r.loggedDays, r.completeDays], [7, 5, 3], 'the unticked days are logged but not complete');
   assert.equal(r.avgKcal, 1833);
   assert.equal(r.avgTargetKcal, 1982);
   assert.equal(r.balanceKcal, 1800 - 1982 + (1800 - 1982) + (1900 - 1982));
@@ -306,7 +314,7 @@ test('week report: last week by default; complete days only; protein days; trend
   assert.equal(r.trainingDays, 0);
   assert.deepEqual([r.trendStartKg, r.trendEndKg, r.trendChangeKg, r.weighIns], [80, 78.77, -1.23, 1], 'nine days on, the trend moves 1 − 0.9^9 of the way');
   assert.deepEqual(r.topFoods, [
-    { name: 'x', kcal: 7300, times: 4 },
+    { name: 'x', kcal: 8200, times: 5 },
     { name: 'Cake', kcal: 300, times: 1 },
   ]);
 
@@ -345,10 +353,10 @@ test('weekly average and an own target through the API; the week report measures
   // Tuesday not logged: it counts as on target; Wednesday spreads the 600 over 5 days.
   assert.equal((await call('GET', `/api/targets/${addDays(wk, 2)}`)).body.target.kcal, 1862);
   assert.equal((await call('GET', `/api/targets/${wk}`)).body.target.kcal, 1982, 'Monday itself has nothing before it');
-  // An incomplete day doesn't count.
-  await call('PUT', `/api/days/${wk}/mark`, { incomplete: true });
+  // A day not ticked as complete doesn't count.
+  await call('PUT', `/api/days/${wk}/mark`, { complete: false });
   assert.equal((await call('GET', `/api/targets/${addDays(wk, 1)}`)).body.target.kcal, 1982);
-  await call('PUT', `/api/days/${wk}/mark`, { incomplete: false });
+  await call('PUT', `/api/days/${wk}/mark`, { complete: true });
 
   // The same in progress and the week report, which measures against the day's own target.
   const r = (await call('GET', `/api/week-report?day=${wk}`)).body;
@@ -379,7 +387,7 @@ test('weekly average and an own target through the API; the week report measures
 
 test('marks, weights and the maintenance history survive export and import', async () => {
   await call('PUT', '/api/profile', spec);
-  await call('PUT', `/api/days/${today}/mark`, { training: true, incomplete: true });
+  await call('PUT', `/api/days/${today}/mark`, { training: true, complete: true });
   await call('GET', `/api/targets/${today}`);
   const exported = (await call('GET', '/api/export/json')).body;
   assert.equal(exported.tables.day_marks.length, 1);
@@ -387,9 +395,41 @@ test('marks, weights and the maintenance history survive export and import', asy
   await call('POST', '/api/import/json', { app: 'open-nutrilog', tables: {} });
   await call('POST', '/api/import/json', exported);
   const r = (await call('GET', `/api/targets/${today}`)).body;
-  assert.deepEqual(r.mark, { training: true, incomplete: true });
+  assert.deepEqual(r.mark, { training: true, complete: true });
   assert.equal(r.target.kcal, 2222);
   assert.equal((await call('GET', '/api/body-weights')).body.entries.length, 1);
+});
+
+test('an export from before ticking days as complete: logged days come in complete, unless marked incomplete', async () => {
+  await call('PUT', '/api/profile', spec);
+  await eat(addDays(today, -3), 2000, 100, 'x', false);
+  await eat(addDays(today, -2), 2000, 100, 'x', false);
+  await eat(addDays(today, 2), 2000, 100, 'x', false); // copied ahead
+  await call('PUT', `/api/days/${addDays(today, -1)}/mark`, { training: true });
+  const exported = (await call('GET', '/api/export/json')).body;
+  // As the app wrote it before: `incomplete` on the marks, and only for days that had a mark.
+  const old = {
+    ...exported,
+    schemaVersion: 10,
+    tables: {
+      ...exported.tables,
+      day_marks: [
+        { day: addDays(today, -2), training: null, incomplete: true, updated_at: exported.exportedAt },
+        { day: addDays(today, -1), training: true, incomplete: false, updated_at: exported.exportedAt },
+      ],
+    },
+  };
+  assert.equal((await call('POST', '/api/import/json', old)).status, 200);
+  const marks = await all<{ day: string; training: boolean | null; complete: boolean }>('SELECT day, training, complete FROM day_marks ORDER BY day');
+  assert.deepEqual(marks, [
+    { day: addDays(today, -3), training: null, complete: true },
+    { day: addDays(today, -2), training: null, complete: false },
+    { day: addDays(today, -1), training: true, complete: true },
+  ]);
+  // A current export passes through as it is.
+  const again = (await call('GET', '/api/export/json')).body;
+  await call('POST', '/api/import/json', again);
+  assert.deepEqual(await all('SELECT day, training, complete FROM day_marks ORDER BY day'), marks);
 });
 
 test('next day: over or under yesterday\'s target moves today, up to your limit, the same in progress', async () => {
@@ -412,10 +452,11 @@ test('next day: over or under yesterday\'s target moves today, up to your limit,
   assert.equal((await kcalOn(d(4))).carry, null);
   await eat(d(4), 3000);
   assert.equal((await kcalOn(d(5))).kcal, 1782);
-  // Marked incomplete: it doesn't count.
-  await call('PUT', `/api/days/${d(4)}/mark`, { incomplete: true });
+  // Not ticked as complete: it doesn't count.
+  await call('PUT', `/api/days/${d(4)}/mark`, { complete: false });
   assert.equal((await kcalOn(d(5))).kcal, 1982);
-  await call('PUT', `/api/days/${d(4)}/mark`, { incomplete: false });
+  assert.equal((await kcalOn(d(5))).carry, null);
+  await call('PUT', `/api/days/${d(4)}/mark`, { complete: true });
   // A bigger limit moves more, and the chain follows the shown target: d(1) would be 1382 but stops at the resting
   // energy (1730), so its 1782 is 52 over.
   await call('PUT', '/api/profile', { ...spec, carryMode: 'day', carryMaxKcal: 1000 });

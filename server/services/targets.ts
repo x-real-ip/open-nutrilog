@@ -76,7 +76,7 @@ export interface Carry {
 
 export interface CarryDay {
   baseKcal: number;
-  /** null: nothing logged, or marked incomplete; such a day counts as on target. */
+  /** null: nothing logged, or not ticked as complete; such a day counts as on target. */
   eatenKcal: number | null;
 }
 
@@ -448,7 +448,8 @@ export interface DayIntake {
   date: string;
   /** null: nothing logged. */
   kcal: number | null;
-  incomplete: boolean;
+  /** Ticked as complete in the diary; only complete days count. */
+  complete: boolean;
   /** Workout energy credited that day (0 on rest days). */
   workoutKcal: number;
 }
@@ -505,7 +506,7 @@ export function ewma(weights: WeighIn[], alpha = EWMA_ALPHA): number[] {
 export function adaptiveTdee(input: { days: DayIntake[]; weights: WeighIn[]; formulaBase: number; previous: { base: number; weeksAgo: number } | null }): AdaptiveResult {
   const { days, formulaBase } = input;
   const weights = [...input.weights].sort((a, b) => a.date.localeCompare(b.date));
-  const logged = days.filter((d) => d.kcal !== null && d.kcal > 0 && !d.incomplete);
+  const logged = days.filter((d) => d.kcal !== null && d.kcal > 0 && d.complete);
   // Calendar days covered by the weigh-ins (both ends included); the weight change is spread over the days in between.
   const elapsed = weights.length > 1 ? daysBetween(weights[0].date, weights[weights.length - 1].date) : 0;
   const spanDays = weights.length > 1 ? elapsed + 1 : 0;

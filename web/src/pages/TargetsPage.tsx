@@ -80,8 +80,8 @@ export default function TargetsPage() {
           </li>
           <li>
             {t(
-              'After 14 days with enough logging and weigh-ins, your own data takes over from the formula, step by step and at most 150 kcal a week. Days you mark as incomplete are left out.',
-              'Na 14 dagen met genoeg logs en wegingen neemt je eigen data het stap voor stap over van de formule, hooguit 150 kcal per week. Dagen die je als onvolledig markeert, tellen niet mee.',
+              'After 14 days with enough logging and weigh-ins, your own data takes over from the formula, step by step and at most 150 kcal a week. Only days you tick as complete in the diary count.',
+              'Na 14 dagen met genoeg logs en wegingen neemt je eigen data het stap voor stap over van de formule, hooguit 150 kcal per week. Alleen dagen die je in het dagboek als compleet aanvinkt, tellen mee.',
             )}
           </li>
         </ul>

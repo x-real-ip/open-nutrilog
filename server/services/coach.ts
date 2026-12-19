@@ -66,7 +66,7 @@ export async function nutritionFacts(profile: Profile | null): Promise<string> {
 
   // The last 14 complete days.
   const { days } = await daySummaries(addDays(now, -14), addDays(now, -1));
-  const done = days.filter((d) => d.logged && !d.incomplete);
+  const done = days.filter((d) => d.logged && d.complete);
   if (done.length) {
     const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
     const withTarget = done.filter((d) => d.targetKcal !== null);

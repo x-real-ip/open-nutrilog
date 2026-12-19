@@ -106,7 +106,11 @@ test('days and phase: intake against target, deficit against maintenance, protei
   await call('PUT', '/api/profile', spec);
   for (let i = 1; i <= 3; i++) {
     await call('PUT', `/api/diary/entries/${crypto.randomUUID()}`, { day: addDays(today, -i), mealId: 1, productId: null, amount: 1800, unit: 'kcal', quick: { name: '', kcal: 1800, protein: 120, carbs: null, fat: null } });
+    await call('PUT', `/api/days/${addDays(today, -i)}/mark`, { complete: true });
   }
+  // Logged but not ticked as complete: not complete for Open Strength either.
+  await call('PUT', `/api/diary/entries/${crypto.randomUUID()}`, { day: addDays(today, -4), mealId: 1, productId: null, amount: 500, unit: 'kcal', quick: { name: '', kcal: 500, protein: 20, carbs: null, fat: null } });
+  assert.equal((await call('GET', `/api/integration/v1/days?from=${addDays(today, -4)}&to=${addDays(today, -4)}`, undefined, bearer)).body[0].complete, false);
   const days = (await call('GET', `/api/integration/v1/days?from=${addDays(today, -3)}&to=${today}`, undefined, bearer)).body;
   assert.equal(days.length, 4);
   assert.deepEqual(days[0], { date: addDays(today, -3), kcal: 1800, proteinG: 120, carbsG: 0, fatG: 0, targetKcal: 1982, targetProteinG: 160, isTrainingDay: false, complete: true });

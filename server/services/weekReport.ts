@@ -23,7 +23,7 @@ export async function weekReport(day: string | undefined, lang: Lang): Promise<W
   const { days: all7, weights } = await daySummaries(start, end);
   const sofar = all7.filter((d) => d.date <= now);
   // Today is still going: it never counts as complete, as with making up for other days.
-  const complete = sofar.filter((d) => d.date < now && d.logged && !d.incomplete);
+  const complete = sofar.filter((d) => d.date < now && d.logged && d.complete);
   // Measured against each day's own target: with making up for other days on, the shown target already makes up for the days before.
   const withTarget = complete.filter((d) => d.baseTargetKcal !== null);
   const withBurn = complete.filter((d) => d.maintenanceKcal !== null);
@@ -58,7 +58,7 @@ export async function weekReport(day: string | undefined, lang: Lang): Promise<W
       carbsG: d.carbsG,
       fatG: d.fatG,
       logged: d.logged,
-      incomplete: d.incomplete,
+      complete: d.complete,
       targetKcal: d.targetKcal,
       burnKcal: d.maintenanceKcal,
       isTrainingDay: d.isTrainingDay,

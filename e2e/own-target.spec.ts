@@ -47,8 +47,9 @@ for (const lang of ['en', 'nl'] as const) {
     // Nothing logged yesterday: Today says that nothing came along, and why.
     await page.goto('/today');
     await expect(budget).toContainText(
-      T('Nothing carried over from yesterday: it isn’t logged, or it is marked as not complete.', 'Niets meegenomen van gisteren: die dag is niet gelogd of gemarkeerd als niet compleet.'),
+      T('Nothing carried over from yesterday: it isn’t logged, or not ticked as complete.', 'Niets meegenomen van gisteren: die dag is niet gelogd of niet als compleet aangevinkt.'),
     );
+    await expect(page.getByRole('region', { name: T('Yesterday', 'Gisteren') })).toHaveCount(0);
     // The energy balance: eaten against what the day burns (resting energy and daily activity, not the own target).
     const balance = page.getByRole('region', { name: T('Energy balance', 'Energiebalans') });
     await expect(balance).toContainText('2422');
@@ -58,7 +59,13 @@ for (const lang of ['en', 'nl'] as const) {
     await request.put(`/api/diary/entries/${crypto.randomUUID()}`, {
       data: { day: addDays(today, -1), mealId: 3, productId: null, amount: 3100, unit: 'kcal', quick: { name: 'Feest', kcal: 3100, protein: 100, carbs: null, fat: null } },
     });
+    // Logged but not ticked as complete yet: it doesn't count, and Today asks about it.
     await page.goto('/today');
+    await expect(budget).toContainText('2100 kcal');
+    const yesterday = page.getByRole('region', { name: T('Yesterday', 'Gisteren') });
+    await expect(yesterday).toContainText(T('Did you log everything yesterday?', 'Heb je gisteren alles gelogd?'));
+    await yesterday.getByRole('button', { name: T('Yes, all logged', 'Ja, alles gelogd') }).click();
+    await expect(yesterday).toHaveCount(0);
     await expect(budget).toContainText('1800 kcal');
     await expect(budget).toContainText(
       T(

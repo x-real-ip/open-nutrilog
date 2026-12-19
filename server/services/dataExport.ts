@@ -6,7 +6,9 @@
 // code; without NEVO they become empty (logged entries keep their values).
 import { all, IDENTITY_TABLES, one, run, TABLES, tx } from '../db.ts';
 import { pick, UserError } from '../i18n.ts';
+import { dayOf } from './days.ts';
 import { ensureMeals } from './meals.ts';
+import { timeZoneOf } from './profile.ts';
 
 export const EXPORT_APP = 'open-nutrilog';
 
@@ -32,6 +34,29 @@ export async function exportJson() {
   return { app: EXPORT_APP, format: 1, schemaVersion: version, exportedAt: new Date().toISOString(), tables, nevoRefs };
 }
 
+/** The schema version from which a day counts only once it is ticked as complete (before: until marked incomplete). */
+const COMPLETE_MARKS_FROM = 11;
+
+/**
+ * An export from before ticking days as complete: every logged day up to the export counted unless marked incomplete,
+ * so those days come in ticked as complete and the old `incomplete` goes. Newer exports pass through.
+ */
+export function upgradeDayMarks(data: { schemaVersion?: number; exportedAt?: string; tables: Record<string, unknown> }): Record<string, unknown> {
+  if ((Number(data.schemaVersion) || 0) >= COMPLETE_MARKS_FROM) return data.tables;
+  const entries = (data.tables.diary_entries as { day: string }[] | undefined) ?? [];
+  const oldMarks = (data.tables.day_marks as Record<string, unknown>[] | undefined) ?? [];
+  if (!entries.length && !oldMarks.length) return data.tables;
+  const profile = (data.tables.profile as { data?: unknown }[] | undefined)?.[0]?.data;
+  const tz = timeZoneOf((typeof profile === 'string' ? JSON.parse(profile) : profile) as { timeZone?: string } | undefined);
+  const exportedAt = data.exportedAt ? new Date(data.exportedAt) : new Date();
+  const lastDay = dayOf(Number.isNaN(exportedAt.getTime()) ? new Date() : exportedAt, tz);
+  const logged = new Set(entries.map((e) => String(e.day)));
+  const marks = new Map<string, Record<string, unknown>>();
+  for (const { incomplete, ...m } of oldMarks) marks.set(String(m.day), { ...m, complete: !incomplete && String(m.day) <= lastDay });
+  for (const day of logged) if (day <= lastDay && !marks.has(day)) marks.set(day, { day, training: null, complete: true, updated_at: exportedAt.toISOString() });
+  return { ...data.tables, day_marks: [...marks.values()].sort((a, b) => String(a.day).localeCompare(String(b.day))) };
+}
+
 type ColumnInfo = { column_name: string; data_type: string };
 
 function coerce(value: unknown, type: string): unknown {
@@ -44,6 +69,7 @@ function coerce(value: unknown, type: string): unknown {
 export async function importJson(data: any) {
   if (!data || data.app !== EXPORT_APP || typeof data.tables !== 'object')
     throw new UserError(400, 'This is not an Open Nutrilog export file', 'Dit is geen exportbestand van Open Nutrilog');
+  data = { ...data, tables: upgradeDayMarks(data) };
   await tx(async (c) => {
     // Keep NEVO aside: it isn't in the export and may not be.
     await run(`CREATE TEMP TABLE nevo_keep ON COMMIT DROP AS SELECT * FROM products WHERE source = 'nevo'`, [], c);
