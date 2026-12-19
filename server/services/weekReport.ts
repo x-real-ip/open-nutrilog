@@ -25,6 +25,7 @@ export async function weekReport(day: string | undefined, lang: Lang): Promise<W
   const complete = sofar.filter((d) => d.logged && !d.incomplete);
   // Measured against each day's own target: with making up for other days on, the shown target already makes up for the days before.
   const withTarget = complete.filter((d) => d.baseTargetKcal !== null);
+  const withBurn = complete.filter((d) => d.maintenanceKcal !== null);
   const withProtein = complete.filter((d) => d.targetProteinG !== null);
 
   const trend = ewma(weights);
@@ -58,6 +59,7 @@ export async function weekReport(day: string | undefined, lang: Lang): Promise<W
       logged: d.logged,
       incomplete: d.incomplete,
       targetKcal: d.targetKcal,
+      burnKcal: d.maintenanceKcal,
       isTrainingDay: d.isTrainingDay,
     })),
     loggedDays: sofar.filter((d) => d.logged).length,
@@ -66,6 +68,7 @@ export async function weekReport(day: string | undefined, lang: Lang): Promise<W
     avgKcal: avg(complete.map((d) => d.kcal)),
     avgTargetKcal: avg(withTarget.map((d) => d.baseTargetKcal!)),
     balanceKcal: withTarget.length ? withTarget.reduce((sum, d) => sum + d.kcal - d.baseTargetKcal!, 0) : null,
+    energyBalanceKcal: withBurn.length ? Math.round(withBurn.reduce((sum, d) => sum + d.kcal - d.maintenanceKcal!, 0)) : null,
     avgProteinG: avg(complete.map((d) => d.proteinG)),
     avgCarbsG: avg(complete.map((d) => d.carbsG)),
     avgFatG: avg(complete.map((d) => d.fatG)),

@@ -156,7 +156,7 @@ export default function TodayPage() {
               {goal.workoutKcal > 0 && <div className="small muted">{t(`incl. ${goal.workoutKcal} kcal training`, `incl. ${goal.workoutKcal} kcal training`)}</div>}
             </div>
           </div>
-          {goal.carry && goal.carry.perDay !== 0 && <CarryNotice carry={goal.carry} />}
+          {profile && profile.carryMode !== 'off' && <CarryNotice carry={goal.carry} mode={profile.carryMode} />}
           <div className="macros">
             <MacroBar label={t('Protein', 'Eiwit')} eaten={eaten.protein} target={goal.proteinG} color="var(--macro-protein)" />
             <MacroBar label={t('Carbohydrates', 'Koolhydraten')} eaten={eaten.carbs} target={goal.carbsG} color="var(--macro-carbs)" />
@@ -189,6 +189,8 @@ export default function TodayPage() {
           <div className="value num">{kcal(eaten.kcal)}</div>
         </section>
       )}
+
+      {goal && <EnergyBalance goal={goal} eaten={eaten.kcal} />}
 
       <section className="section">
         <div className="list">
@@ -239,23 +241,76 @@ export default function TodayPage() {
   );
 }
 
-/** Why today's target moved: what yesterday (next day) or this week so far (weekly average) ate over or under. */
-function CarryNotice({ carry }: { carry: NonNullable<DayTarget['carry']> }) {
-  const over = carry.balance > 0;
-  const moved = Math.abs(carry.perDay);
-  const amount = Math.abs(carry.balance);
-  if (carry.mode === 'day')
-    return (
-      <p className="notice small carry" style={{ margin: 0 }} aria-label={t('Next day', 'Volgende dag')}>
-        {over
-          ? t(`Yesterday you ate ${amount} kcal more than your target, so today gets ${moved} kcal less.`, `Gisteren at je ${amount} kcal meer dan je doel, dus vandaag krijg je ${moved} kcal minder.`)
-          : t(`Yesterday you ate ${amount} kcal less than your target, so today gets ${moved} kcal more.`, `Gisteren at je ${amount} kcal minder dan je doel, dus vandaag krijg je ${moved} kcal meer.`)}
-        {carry.capped && t(` At most ${carry.max} kcal moves to the next day; the rest is let go.`, ` Er gaat hoogstens ${carry.max} kcal mee naar de volgende dag; de rest laten we gaan.`)}
-      </p>
-    );
+/** What today eats against what it burns: resting energy, daily activity and training. */
+function EnergyBalance({ goal, eaten }: { goal: DayTarget; eaten: number }) {
+  const balance = Math.round(eaten - goal.burnKcal);
+  const activity = goal.base - goal.bmr;
   return (
-    <p className="notice small carry" style={{ margin: 0 }} aria-label={t('Weekly average', 'Weekgemiddelde')}>
-      {over
+    <section className="section panel stack" aria-label={t('Energy balance', 'Energiebalans')}>
+      <div className="stat-row">
+        <div className="stat">
+          <div className="value num">{Math.round(eaten)}</div>
+          <div className="label">{t('kcal eaten', 'kcal gegeten')}</div>
+        </div>
+        <div className="stat">
+          <div className="value num">{goal.burnKcal}</div>
+          <div className="label">{t('kcal burned today', 'kcal verbruik vandaag')}</div>
+        </div>
+        <div className="stat">
+          <div className="value num">{signed(balance, (x) => String(x))}</div>
+          <div className="label">{t('kcal balance so far', 'kcal balans tot nu toe')}</div>
+        </div>
+      </div>
+      <p className="muted small" style={{ margin: 0 }}>
+        {goal.workoutKcal > 0
+          ? t(
+              `Burned: resting energy ${goal.bmr} + daily activity ${activity} + training ${goal.workoutKcal} kcal.`,
+              `Verbruik: ruststofwisseling ${goal.bmr} + dagelijkse activiteit ${activity} + training ${goal.workoutKcal} kcal.`,
+            )
+          : t(`Burned: resting energy ${goal.bmr} + daily activity ${activity} kcal.`, `Verbruik: ruststofwisseling ${goal.bmr} + dagelijkse activiteit ${activity} kcal.`)}{' '}
+        {goal.baseSource === 'adaptive'
+          ? t('Daily activity comes from what you ate and how your weight moved.', 'De dagelijkse activiteit volgt uit wat je at en hoe je gewicht veranderde.')
+          : t('Daily activity comes from the activity level in your profile.', 'De dagelijkse activiteit komt uit het activiteitsniveau in je profiel.')}
+      </p>
+    </section>
+  );
+}
+
+/**
+ * What came along from earlier days, whenever making up is on: yesterday (next day) or this week so far (weekly
+ * average), also when nothing moved and why.
+ */
+function CarryNotice({ carry, mode }: { carry: DayTarget['carry']; mode: 'day' | 'week' }) {
+  const label = mode === 'day' ? t('Next day', 'Volgende dag') : t('Weekly average', 'Weekgemiddelde');
+  const text = () => {
+    if (!carry)
+      return t(
+        'Nothing carried over from yesterday: it isn’t logged, or it is marked as not complete.',
+        'Niets meegenomen van gisteren: die dag is niet gelogd of gemarkeerd als niet compleet.',
+      );
+    const over = carry.balance > 0;
+    const moved = Math.abs(carry.perDay);
+    const amount = Math.abs(carry.balance);
+    const cap = carry.capped
+      ? carry.mode === 'day'
+        ? t(` At most ${carry.max} kcal moves to the next day; the rest is let go.`, ` Er gaat hoogstens ${carry.max} kcal mee naar de volgende dag; de rest laten we gaan.`)
+        : t(` At most ${carry.max} kcal a day; the rest is let go.`, ` Maximaal ${carry.max} kcal per dag; de rest laten we gaan.`)
+      : '';
+    if (carry.mode === 'day') {
+      if (carry.balance === 0) return t('Yesterday you ate exactly your target, so nothing is carried over.', 'Gisteren at je precies je doel, dus er wordt niets meegenomen.');
+      return (
+        (over
+          ? t(`Yesterday you ate ${amount} kcal more than your target, so today gets ${moved} kcal less.`, `Gisteren at je ${amount} kcal meer dan je doel, dus vandaag krijg je ${moved} kcal minder.`)
+          : t(`Yesterday you ate ${amount} kcal less than your target, so today gets ${moved} kcal more.`, `Gisteren at je ${amount} kcal minder dan je doel, dus vandaag krijg je ${moved} kcal meer.`)) + cap
+      );
+    }
+    if (carry.balance === 0)
+      return t(
+        'Weekly average: nothing to make up for yet this week (only complete days before today count).',
+        'Weekgemiddelde: deze week nog niets te verrekenen (alleen volledige dagen vóór vandaag tellen).',
+      );
+    return (
+      (over
         ? t(
             `Weekly average: ${moved} kcal less today. This week you ate ${amount} kcal more than your targets so far; that is spread over the ${carry.daysLeft} days left.`,
             `Weekgemiddelde: vandaag ${moved} kcal minder. Deze week at je tot nu toe ${amount} kcal meer dan je doelen; dat wordt verdeeld over de ${carry.daysLeft} resterende dagen.`,
@@ -263,8 +318,12 @@ function CarryNotice({ carry }: { carry: NonNullable<DayTarget['carry']> }) {
         : t(
             `Weekly average: ${moved} kcal more today. This week you ate ${amount} kcal less than your targets so far; that is spread over the ${carry.daysLeft} days left.`,
             `Weekgemiddelde: vandaag ${moved} kcal meer. Deze week at je tot nu toe ${amount} kcal minder dan je doelen; dat wordt verdeeld over de ${carry.daysLeft} resterende dagen.`,
-          )}
-      {carry.capped && t(` At most ${carry.max} kcal a day; the rest is let go.`, ` Maximaal ${carry.max} kcal per dag; de rest laten we gaan.`)}
+          )) + cap
+    );
+  };
+  return (
+    <p className="notice small carry" style={{ margin: 0 }} aria-label={label}>
+      {text()}
     </p>
   );
 }

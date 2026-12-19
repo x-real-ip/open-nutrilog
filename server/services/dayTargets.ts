@@ -316,7 +316,7 @@ export interface DaySummary {
   /** The day's own target, without making up for other days: what the week is measured against. */
   baseTargetKcal: number | null;
   targetProteinG: number | null;
-  /** Maintenance with that day's training: what eating "at maintenance" would have been. */
+  /** Maintenance with that day's training (`Target.burnKcal`): what eating "at maintenance" would have been. */
   maintenanceKcal: number | null;
   weightKg: number | null;
   isTrainingDay: boolean;
@@ -392,7 +392,7 @@ export async function daySummaries(from: string, to: string): Promise<{ days: Da
       targetKcal: target?.kcal ?? null,
       baseTargetKcal: base?.kcal ?? null,
       targetProteinG: target?.proteinG ?? null,
-      maintenanceKcal: target ? target.base + target.workoutKcal : null,
+      maintenanceKcal: target?.burnKcal ?? null,
       weightKg: kg,
       isTrainingDay: Boolean(w),
     });
@@ -415,6 +415,7 @@ export async function progress(numDays: number): Promise<ProgressResponse> {
     logged: d.logged,
     incomplete: d.incomplete,
     targetKcal: d.targetKcal,
+    burnKcal: d.maintenanceKcal,
     isTrainingDay: d.isTrainingDay,
   }));
 

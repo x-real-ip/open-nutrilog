@@ -131,6 +131,11 @@ export interface Target {
   /** The target without training: what a rest day gets. */
   restKcal: number;
   workoutKcal: number;
+  /**
+   * What the day burns: resting energy, daily activity (maintenance above the BMR) and training. Eaten minus this is
+   * the day's energy balance; unlike the target it has no phase, higher day or making up for other days in it.
+   */
+  burnKcal: number;
   isTrainingDay: boolean;
   floorHit: boolean;
   /** Making up for earlier days (the weekly average or the next day), when it is on. */
@@ -429,6 +434,7 @@ export function dailyTarget(
     phaseAdjust: adjust,
     restKcal: rest,
     workoutKcal,
+    burnKcal: base + workoutKcal,
     isTrainingDay: Boolean(w),
     floorHit,
     carry,

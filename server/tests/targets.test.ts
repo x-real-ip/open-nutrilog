@@ -32,11 +32,13 @@ test('spec example: rest day 1982 kcal, training day 2222 kcal, protein 160 g', 
   assert.equal(rest.proteinG, 160);
   assert.equal(rest.isTrainingDay, false);
   assert.equal(rest.floorHit, false);
+  assert.equal(rest.burnKcal, 2422, 'a rest day burns its maintenance');
 
   const training = dailyTarget(man, cut, { workout: { minutes: 45, source: 'finished' } });
   assert.equal(training.workoutKcal, 240);
   assert.equal(training.kcal, 2222);
   assert.equal(training.restKcal, 1982);
+  assert.equal(training.burnKcal, 2662, 'maintenance plus the workout');
   assert.equal(training.proteinG, 160);
   assert.equal(training.carbsG - rest.carbsG, 60, 'the training energy goes to carbs');
   assert.equal(training.fatG, rest.fatG);
