@@ -159,8 +159,8 @@ export default function WeekPage() {
 
           <p className="faint small">
             {t(
-              'Averages count only days you logged completely; a day you marked as incomplete in the diary is left out. Protein counts as reached from 95 % of the target.',
-              'Gemiddelden tellen alleen dagen die je volledig hebt gelogd; een dag die je in het dagboek als onvolledig markeert, telt niet mee. Eiwit telt als gehaald vanaf 95 % van het doel.',
+              'Averages count only days you logged completely; a day you marked as incomplete in the diary is left out, and so is today until it is over. Protein counts as reached from 95 % of the target.',
+              'Gemiddelden tellen alleen dagen die je volledig hebt gelogd; een dag die je in het dagboek als onvolledig markeert, telt niet mee, en vandaag ook niet zolang die nog bezig is. Eiwit telt als gehaald vanaf 95 % van het doel.',
             )}
           </p>
         </>

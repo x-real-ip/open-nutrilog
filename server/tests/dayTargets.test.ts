@@ -315,6 +315,13 @@ test('week report: last week by default; complete days only; protein days; trend
   assert.equal(now.weekStart, weekStart(today));
   assert.equal(now.next, null);
   assert.equal(now.days.filter((d: any) => d.date <= today).length, now.daysSoFar);
+  // Today is still going: what it ate so far is logged but not complete, so it adds nothing to the balance.
+  await eat(today, 500);
+  const going = (await call('GET', `/api/week-report?day=${today}`)).body;
+  assert.ok(going.loggedDays >= 1);
+  assert.equal(going.days.find((d: any) => d.date === today).kcal, 500);
+  assert.equal(going.completeDays, now.completeDays);
+  assert.deepEqual([going.balanceKcal, going.energyBalanceKcal, going.avgKcal], [now.balanceKcal, now.energyBalanceKcal, now.avgKcal]);
   assert.equal((await call('GET', `/api/week-report?day=${addDays(today, 30)}`)).body.weekStart, weekStart(today));
   assert.equal((await call('GET', '/api/week-report?day=yesterday')).status, 400);
 });

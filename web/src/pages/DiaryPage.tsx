@@ -210,10 +210,13 @@ export default function DiaryPage() {
               )}
               <span className="muted">{macroLine(view.totals)}</span>
             </div>
-            {burn !== null && (
-              // Eaten against what the day burns (resting energy, daily activity, training): the energy balance.
+            {burn !== null && diff <= 0 && view.entries.length > 0 && (
+              // Eaten against what the day burns (resting energy, daily activity, training): the energy balance. Only for
+              // a day with something logged and not ahead; today is still going, so its burn is what the day is expected to burn.
               <div className="muted small" aria-label={t('Energy balance', 'Energiebalans')}>
-                {t(`Burned ${kcal(burn)} · balance ${signed(eatenKcal - burn, kcal)}`, `Verbruik ${kcal(burn)} · balans ${signed(eatenKcal - burn, kcal)}`)}
+                {diff === 0
+                  ? t(`Expected burn ${kcal(burn)} · balance so far ${signed(eatenKcal - burn, kcal)}`, `Verwacht verbruik ${kcal(burn)} · balans tot nu toe ${signed(eatenKcal - burn, kcal)}`)
+                  : t(`Burned ${kcal(burn)} · balance ${signed(eatenKcal - burn, kcal)}`, `Verbruik ${kcal(burn)} · balans ${signed(eatenKcal - burn, kcal)}`)}
               </div>
             )}
           </>

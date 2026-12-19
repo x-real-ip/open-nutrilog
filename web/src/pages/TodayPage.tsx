@@ -7,7 +7,7 @@ import { api, onQueueChange, withPending } from '../api.ts';
 import { FastingCard } from '../components/FastingCard.tsx';
 import { ErrorState, Loading, toast, useLoad } from '../components/ui.tsx';
 import { IconChevron } from '../components/Icons.tsx';
-import { grams, kcal, kg, longDate, signed, versionLabel } from '../format.ts';
+import { grams, kcal, kg, longDate, num, signed, versionLabel } from '../format.ts';
 import { t } from '../i18n.ts';
 
 /** A ring that fills as the day's target is eaten; red when over. */
@@ -241,36 +241,51 @@ export default function TodayPage() {
   );
 }
 
-/** What today eats against what it burns: resting energy, daily activity and training. */
+/**
+ * What today eats so far against what the whole day is expected to burn: resting energy, daily activity and training.
+ * The burn is for the whole day, so the balance starts low in the morning and fills up as you eat.
+ */
 function EnergyBalance({ goal, eaten }: { goal: DayTarget; eaten: number }) {
   const balance = Math.round(eaten - goal.burnKcal);
   const activity = goal.base - goal.bmr;
+  const n = (x: number) => num(x, 0);
+  const training = goal.workoutKcal > 0;
+  // The adaptive estimate can fall below the resting energy (usually when not everything is logged): then there is no
+  // daily activity to show, only the estimate itself.
+  const breakdown =
+    activity < 0
+      ? t(
+          `Burned: estimated maintenance ${n(goal.base)}${training ? ` + training ${n(goal.workoutKcal)}` : ''} kcal. That is below your resting energy (${n(goal.bmr)} kcal), which usually means not everything was logged.`,
+          `Verbruik: geschat onderhoud ${n(goal.base)}${training ? ` + training ${n(goal.workoutKcal)}` : ''} kcal. Dat is lager dan je ruststofwisseling (${n(goal.bmr)} kcal); meestal is dan niet alles gelogd.`,
+        )
+      : training
+        ? t(
+            `Burned: resting energy ${n(goal.bmr)} + daily activity ${n(activity)} + training ${n(goal.workoutKcal)} kcal.`,
+            `Verbruik: ruststofwisseling ${n(goal.bmr)} + dagelijkse activiteit ${n(activity)} + training ${n(goal.workoutKcal)} kcal.`,
+          )
+        : t(`Burned: resting energy ${n(goal.bmr)} + daily activity ${n(activity)} kcal.`, `Verbruik: ruststofwisseling ${n(goal.bmr)} + dagelijkse activiteit ${n(activity)} kcal.`);
+  const source =
+    goal.baseSource === 'adaptive'
+      ? t('Daily activity comes from what you ate and how your weight moved.', 'De dagelijkse activiteit volgt uit wat je at en hoe je gewicht veranderde.')
+      : t('Daily activity comes from the activity level in your profile.', 'De dagelijkse activiteit komt uit het activiteitsniveau in je profiel.');
   return (
     <section className="section panel stack" aria-label={t('Energy balance', 'Energiebalans')}>
       <div className="stat-row">
         <div className="stat">
-          <div className="value num">{Math.round(eaten)}</div>
-          <div className="label">{t('kcal eaten', 'kcal gegeten')}</div>
+          <div className="value num">{n(eaten)}</div>
+          <div className="label">{t('kcal eaten so far', 'kcal gegeten tot nu toe')}</div>
         </div>
         <div className="stat">
-          <div className="value num">{goal.burnKcal}</div>
-          <div className="label">{t('kcal burned today', 'kcal verbruik vandaag')}</div>
+          <div className="value num">{n(goal.burnKcal)}</div>
+          <div className="label">{t('kcal expected burn today', 'kcal verwacht verbruik vandaag')}</div>
         </div>
         <div className="stat">
-          <div className="value num">{signed(balance, (x) => String(x))}</div>
+          <div className="value num">{signed(balance, n)}</div>
           <div className="label">{t('kcal balance so far', 'kcal balans tot nu toe')}</div>
         </div>
       </div>
       <p className="muted small" style={{ margin: 0 }}>
-        {goal.workoutKcal > 0
-          ? t(
-              `Burned: resting energy ${goal.bmr} + daily activity ${activity} + training ${goal.workoutKcal} kcal.`,
-              `Verbruik: ruststofwisseling ${goal.bmr} + dagelijkse activiteit ${activity} + training ${goal.workoutKcal} kcal.`,
-            )
-          : t(`Burned: resting energy ${goal.bmr} + daily activity ${activity} kcal.`, `Verbruik: ruststofwisseling ${goal.bmr} + dagelijkse activiteit ${activity} kcal.`)}{' '}
-        {goal.baseSource === 'adaptive'
-          ? t('Daily activity comes from what you ate and how your weight moved.', 'De dagelijkse activiteit volgt uit wat je at en hoe je gewicht veranderde.')
-          : t('Daily activity comes from the activity level in your profile.', 'De dagelijkse activiteit komt uit het activiteitsniveau in je profiel.')}
+        {breakdown} {activity < 0 ? '' : source}
       </p>
     </section>
   );
