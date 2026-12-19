@@ -47,8 +47,9 @@ for (const lang of ['en', 'nl'] as const) {
     // Nothing logged yesterday: Today says that nothing came along, and why.
     await page.goto('/today');
     await expect(budget).toContainText(
-      T('Nothing carried over from yesterday: it isn’t logged, or it is marked as not complete.', 'Niets meegenomen van gisteren: die dag is niet gelogd of gemarkeerd als niet compleet.'),
+      T('Nothing carried over from yesterday: it isn’t logged, or not ticked as complete.', 'Niets meegenomen van gisteren: die dag is niet gelogd of niet als compleet aangevinkt.'),
     );
+    await expect(page.getByRole('region', { name: T('Yesterday', 'Gisteren') })).toHaveCount(0);
     // The energy balance: eaten against what the day burns (resting energy and daily activity, not the own target).
     const balance = page.getByRole('region', { name: T('Energy balance', 'Energiebalans') });
     await expect(balance).toContainText('2422');
@@ -58,7 +59,13 @@ for (const lang of ['en', 'nl'] as const) {
     await request.put(`/api/diary/entries/${crypto.randomUUID()}`, {
       data: { day: addDays(today, -1), mealId: 3, productId: null, amount: 3100, unit: 'kcal', quick: { name: 'Feest', kcal: 3100, protein: 100, carbs: null, fat: null } },
     });
+    // Logged but not ticked as complete yet: it doesn't count, and Today asks about it.
     await page.goto('/today');
+    await expect(budget).toContainText('2100 kcal');
+    const yesterday = page.getByRole('region', { name: T('Yesterday', 'Gisteren') });
+    await expect(yesterday).toContainText(T('Did you log everything yesterday?', 'Heb je gisteren alles gelogd?'));
+    await yesterday.getByRole('button', { name: T('Yes, all logged', 'Ja, alles gelogd') }).click();
+    await expect(yesterday).toHaveCount(0);
     await expect(budget).toContainText('1800 kcal');
     await expect(budget).toContainText(
       T(
@@ -66,6 +73,20 @@ for (const lang of ['en', 'nl'] as const) {
         'Gisteren at je 1000 kcal meer dan je doel, dus vandaag krijg je 300 kcal minder. Er gaat hoogstens 300 kcal mee naar de volgende dag; de rest laten we gaan.',
       ),
     );
+    // Today on Today is still going: what it eats so far against what the day is expected to burn.
+    await expect(page.getByRole('region', { name: T('Energy balance', 'Energiebalans') })).toContainText(T('kcal expected burn today', 'kcal verwacht verbruik vandaag'));
+    // The diary shows the balance of a logged day that is over, not of an empty one.
+    await page.goto(`/diary/${addDays(today, -1)}`);
+    await expect(page.getByLabel(T('Energy balance', 'Energiebalans'))).toHaveText(T('Burned 2422 kcal · balance +678 kcal', 'Verbruik 2422 kcal · balans +678 kcal'));
+    await page.goto(`/diary/${addDays(today, -2)}`);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByLabel(T('Energy balance', 'Energiebalans'))).toHaveCount(0);
+    // The weekly report adds it up over the complete days.
+    await page.goto(`/week/${addDays(today, -1)}`);
+    await expect(page.getByLabel(T('Energy balance', 'Energiebalans'))).toContainText(
+      T('Energy balance (eaten minus burned, over the complete days): +678 kcal.', 'Energiebalans (gegeten min verbruikt, over de volledige dagen): +678 kcal.'),
+    );
+    await page.goto('/today');
     await page.getByRole('link', { name: T('How your target is built', 'Hoe je doel is opgebouwd') }).click();
     await expect(page.getByText(T('Your own target: 2100 kcal a day', 'Je eigen doel: 2100 kcal per dag'), { exact: false })).toBeVisible();
     expect(errors).toEqual([]);

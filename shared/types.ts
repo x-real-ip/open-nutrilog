@@ -253,8 +253,11 @@ export interface SavedMeal {
 export interface DayMark {
   /** true: training day (also before the workout), false: not a training day, null: automatic. */
   training: boolean | null;
-  /** The diary of this day is not complete; the adaptive maintenance leaves it out. */
-  incomplete: boolean;
+  /**
+   * You ticked that you logged everything this day. Only such days count for your own maintenance, making up for
+   * other days and the weekly report.
+   */
+  complete: boolean;
 }
 
 export interface TargetStep {
@@ -318,7 +321,8 @@ export interface ProgressDay {
   carbsG: number;
   fatG: number;
   logged: boolean;
-  incomplete: boolean;
+  /** Ticked as complete in the diary; only complete days count. */
+  complete: boolean;
   targetKcal: number | null;
   /** What the day burns (resting energy, daily activity, training); null without a complete profile. */
   burnKcal: number | null;
@@ -363,7 +367,7 @@ export interface WeekReport {
   previous: string;
   next: string | null;
   days: ProgressDay[];
-  /** Days with something logged (also incomplete ones), and of those the complete ones. */
+  /** Days with something logged (also ones not ticked as complete), and of those the complete ones. */
   loggedDays: number;
   completeDays: number;
   /** Days of the week up to today. */

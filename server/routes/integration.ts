@@ -33,7 +33,7 @@ export async function integrationRoutes(app: FastifyInstance) {
       targetKcal: d.targetKcal,
       targetProteinG: d.targetProteinG,
       isTrainingDay: d.isTrainingDay,
-      complete: d.logged && !d.incomplete,
+      complete: d.logged && d.complete,
     }));
   });
 
@@ -45,7 +45,7 @@ export async function integrationRoutes(app: FastifyInstance) {
     const now = today(timeZoneOf(p));
     const maintenance = await currentMaintenance(p, now);
     const { days } = await daySummaries(addDays(now, -14), addDays(now, -1));
-    const complete = days.filter((d) => d.logged && !d.incomplete && d.maintenanceKcal !== null);
+    const complete = days.filter((d) => d.logged && d.complete && d.maintenanceKcal !== null);
     const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
     const balance = avg(complete.map((d) => d.kcal - d.maintenanceKcal!));
     const protein = avg(complete.filter((d) => d.weightKg).map((d) => d.proteinG / d.weightKg!));

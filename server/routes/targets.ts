@@ -15,7 +15,7 @@ export async function targetRoutes(app: FastifyInstance) {
     return targetFor(day);
   });
 
-  // "Training today" (also before the workout), "not a training day", and "this day is incomplete".
+  // "Training today" (also before the workout), "not a training day", and "I logged everything this day".
   app.put('/api/days/:day/mark', async (req) => {
     const { day } = z.object({ day: z.string() }).parse(req.params);
     await setMark(day, req.body);

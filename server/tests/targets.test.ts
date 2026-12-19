@@ -124,7 +124,7 @@ function series(days: number, kcal: number, startKg: number, kgPerDay: number, o
   const intake: DayIntake[] = Array.from({ length: days }, (_, i) => ({
     date: date(i),
     kcal,
-    incomplete: opts.incomplete?.includes(i) ?? false,
+    complete: !(opts.incomplete?.includes(i) ?? false),
     workoutKcal: opts.workoutKcal ?? 0,
   }));
   const weights = Array.from({ length: days }, (_, i) => i)

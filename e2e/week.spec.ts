@@ -41,6 +41,14 @@ for (const lang of ['en', 'nl'] as const) {
       });
       expect(res.ok()).toBeTruthy();
     }
+    // Only days ticked as complete count: two through the API, the third in the diary (ticked once the server saved it,
+    // so a click rather than check(), which expects the box to change at once).
+    for (const i of [0, 1]) expect((await request.put(`/api/days/${addDays(wk, i)}/mark`, { data: { complete: true } })).ok()).toBeTruthy();
+    await page.goto(`/diary/${addDays(wk, 2)}`);
+    const complete = page.getByRole('checkbox', { name: T('I logged everything this day', 'Ik heb deze dag alles gelogd'), exact: false });
+    await expect(complete).not.toBeChecked();
+    await Promise.all([page.waitForResponse((r) => r.url().includes('/mark') && r.ok()), complete.click()]);
+    await expect(complete).toBeChecked();
 
     // Today shows last week at a glance.
     await page.goto('/today');

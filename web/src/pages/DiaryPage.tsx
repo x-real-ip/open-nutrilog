@@ -210,10 +210,13 @@ export default function DiaryPage() {
               )}
               <span className="muted">{macroLine(view.totals)}</span>
             </div>
-            {burn !== null && (
-              // Eaten against what the day burns (resting energy, daily activity, training): the energy balance.
+            {burn !== null && diff <= 0 && view.entries.length > 0 && (
+              // Eaten against what the day burns (resting energy, daily activity, training): the energy balance. Only for
+              // a day with something logged and not ahead; today is still going, so its burn is what the day is expected to burn.
               <div className="muted small" aria-label={t('Energy balance', 'Energiebalans')}>
-                {t(`Burned ${kcal(burn)} · balance ${signed(eatenKcal - burn, kcal)}`, `Verbruik ${kcal(burn)} · balans ${signed(eatenKcal - burn, kcal)}`)}
+                {diff === 0
+                  ? t(`Expected burn ${kcal(burn)} · balance so far ${signed(eatenKcal - burn, kcal)}`, `Verwacht verbruik ${kcal(burn)} · balans tot nu toe ${signed(eatenKcal - burn, kcal)}`)
+                  : t(`Burned ${kcal(burn)} · balance ${signed(eatenKcal - burn, kcal)}`, `Verbruik ${kcal(burn)} · balans ${signed(eatenKcal - burn, kcal)}`)}
               </div>
             )}
           </>
@@ -316,14 +319,15 @@ export default function DiaryPage() {
         <button className="link-btn" onClick={() => void addMeal()}>
           {t('Add a meal', 'Maaltijd toevoegen')}
         </button>
-        {goal.data && (
+        {goal.data && diff <= 0 && (
+          // Only days ticked as complete count; a day ahead can't be complete yet.
           <label className="row small muted" style={{ gap: 10 }}>
             <input
               type="checkbox"
-              checked={goal.data.mark.incomplete}
+              checked={goal.data.mark.complete}
               onChange={async (e) => {
                 try {
-                  goal.setData(await api.setMark(day, { incomplete: e.target.checked }));
+                  goal.setData(await api.setMark(day, { complete: e.target.checked }));
                 } catch (err) {
                   toast((err as Error).message);
                 }
@@ -331,8 +335,8 @@ export default function DiaryPage() {
             />
             <span>
               {t(
-                'I didn’t log everything this day (it then doesn’t count for your own maintenance)',
-                'Ik heb deze dag niet alles gelogd (hij telt dan niet mee voor je eigen onderhoud)',
+                'I logged everything this day (only then does it count for your own maintenance, making up for other days and the weekly report)',
+                'Ik heb deze dag alles gelogd (alleen dan telt hij mee voor je eigen onderhoud, het verrekenen van andere dagen en het weekoverzicht)',
               )}
             </span>
           </label>
