@@ -47,7 +47,7 @@ export function upgradeDayMarks(data: { schemaVersion?: number; exportedAt?: str
   const oldMarks = (data.tables.day_marks as Record<string, unknown>[] | undefined) ?? [];
   if (!entries.length && !oldMarks.length) return data.tables;
   const profile = (data.tables.profile as { data?: unknown }[] | undefined)?.[0]?.data;
-  const tz = timeZoneOf((typeof profile === 'string' ? JSON.parse(profile) : profile) as { timeZone?: string } | undefined);
+  const tz = timeZoneOf((typeof profile === 'string' ? JSON.parse(profile) : profile) as { timeZone: string } | undefined);
   const exportedAt = data.exportedAt ? new Date(data.exportedAt) : new Date();
   const lastDay = dayOf(Number.isNaN(exportedAt.getTime()) ? new Date() : exportedAt, tz);
   const logged = new Set(entries.map((e) => String(e.day)));
