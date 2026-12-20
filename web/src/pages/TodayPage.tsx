@@ -170,28 +170,41 @@ export default function TodayPage() {
               {goal.workoutKcal > 0 && <div className="small muted">{t(`incl. ${goal.workoutKcal} kcal training`, `incl. ${goal.workoutKcal} kcal training`)}</div>}
             </div>
           </div>
-          {profile && profile.carryMode !== 'off' && <CarryNotice carry={goal.carry} mode={profile.carryMode} />}
+          {profile && profile.carryMode !== 'off' && <CarryNotice carry={goal.carry} mode={profile.carryMode} floorHit={goal.floorHit} />}
           <div className="macros">
             <MacroBar label={t('Protein', 'Eiwit')} eaten={eaten.protein} target={goal.proteinG} color="var(--macro-protein)" />
             <MacroBar label={t('Carbohydrates', 'Koolhydraten')} eaten={eaten.carbs} target={goal.carbsG} color="var(--macro-carbs)" />
             <MacroBar label={t('Fat', 'Vet')} eaten={eaten.fat} target={goal.fatG} color="var(--macro-fat)" />
           </div>
           <TrainingLine target={target} day={info.today} onChange={(r) => setData([data[0], data[1], r])} />
-          {goal.restKcal < goal.bmr && (
+          {profile?.kcalOverride != null && profile.kcalOverride < goal.bmr ? (
             <p className="notice small" style={{ margin: 0 }}>
               {t(
                 `Your own target is below your resting energy (${goal.bmr} kcal). That is your choice; going that low for long isn’t good for you or your training.`,
                 `Je eigen doel ligt onder je ruststofwisseling (${goal.bmr} kcal). Dat is jouw keuze; langere tijd zo laag is niet goed voor je of je training.`,
               )}
             </p>
-          )}
-          {goal.floorHit && goal.restKcal >= goal.bmr && (
+          ) : goal.floorHit ? (
             <p className="notice small" style={{ margin: 0 }}>
-              {t(
-                'Your target is kept at your resting energy: going lower for long isn’t good for you. A slower pace gets you there too.',
-                'Je doel blijft op je ruststofwisseling: langere tijd lager gaan is niet goed voor je. Rustiger aan brengt je er ook.',
-              )}
+              {goal.restKcal >= goal.bmr
+                ? t(
+                    'Your target is kept at your resting energy. You can allow a target below it in your profile.',
+                    'Je doel blijft op je ruststofwisseling. In je profiel kun je een doel daaronder toestaan.',
+                  )
+                : t(
+                    `Your target is kept at ${goal.restKcal} kcal: ${goal.bmr - goal.restKcal} kcal below your resting energy, the most you allow.`,
+                    `Je doel blijft op ${goal.restKcal} kcal: ${goal.bmr - goal.restKcal} kcal onder je ruststofwisseling, het maximum dat je toestaat.`,
+                  )}
             </p>
+          ) : (
+            goal.restKcal < goal.bmr && (
+              <p className="notice small" style={{ margin: 0 }}>
+                {t(
+                  `Your target is ${goal.bmr - goal.restKcal} kcal below your resting energy (${goal.bmr} kcal).`,
+                  `Je doel ligt ${goal.bmr - goal.restKcal} kcal onder je ruststofwisseling (${goal.bmr} kcal).`,
+                )}
+              </p>
+            )
           )}
           <Link className="link-btn small" to="/targets">
             {t('How your target is built', 'Hoe je doel is opgebouwd')}
@@ -328,7 +341,7 @@ function EnergyBalance({ goal, eaten }: { goal: DayTarget; eaten: number }) {
  * What came along from earlier days, whenever making up is on: yesterday (next day) or this week so far (weekly
  * average), also when nothing moved and why.
  */
-function CarryNotice({ carry, mode }: { carry: DayTarget['carry']; mode: 'day' | 'week' }) {
+function CarryNotice({ carry, mode, floorHit }: { carry: DayTarget['carry']; mode: 'day' | 'week'; floorHit: boolean }) {
   const label = mode === 'day' ? t('Next day', 'Volgende dag') : t('Weekly average', 'Weekgemiddelde');
   const text = () => {
     if (!carry)
@@ -344,12 +357,17 @@ function CarryNotice({ carry, mode }: { carry: DayTarget['carry']; mode: 'day' |
         ? t(` At most ${carry.max} kcal moves to the next day; the rest is let go.`, ` Er gaat hoogstens ${carry.max} kcal mee naar de volgende dag; de rest laten we gaan.`)
         : t(` At most ${carry.max} kcal a day; the rest is let go.`, ` Maximaal ${carry.max} kcal per dag; de rest laten we gaan.`)
       : '';
+    // Less today, but the floor (resting energy minus what you allow below it) holds part or all of it back.
+    const held =
+      floorHit && carry.perDay < 0
+        ? t(' Your target doesn’t go lower than the most you allow below your resting energy, so not all of it applies.', ' Je doel gaat niet lager dan wat je onder je ruststofwisseling toestaat, dus niet alles gaat eraf.')
+        : '';
     if (carry.mode === 'day') {
       if (carry.balance === 0) return t('Yesterday you ate exactly your target, so nothing is carried over.', 'Gisteren at je precies je doel, dus er wordt niets meegenomen.');
       return (
         (over
           ? t(`Yesterday you ate ${amount} kcal more than your target, so today gets ${moved} kcal less.`, `Gisteren at je ${amount} kcal meer dan je doel, dus vandaag krijg je ${moved} kcal minder.`)
-          : t(`Yesterday you ate ${amount} kcal less than your target, so today gets ${moved} kcal more.`, `Gisteren at je ${amount} kcal minder dan je doel, dus vandaag krijg je ${moved} kcal meer.`)) + cap
+          : t(`Yesterday you ate ${amount} kcal less than your target, so today gets ${moved} kcal more.`, `Gisteren at je ${amount} kcal minder dan je doel, dus vandaag krijg je ${moved} kcal meer.`)) + cap + held
       );
     }
     if (carry.balance === 0)
@@ -366,7 +384,7 @@ function CarryNotice({ carry, mode }: { carry: DayTarget['carry']; mode: 'day' |
         : t(
             `Weekly average: ${moved} kcal more today. This week you ate ${amount} kcal less than your targets so far; that is spread over the ${carry.daysLeft} days left.`,
             `Weekgemiddelde: vandaag ${moved} kcal meer. Deze week at je tot nu toe ${amount} kcal minder dan je doelen; dat wordt verdeeld over de ${carry.daysLeft} resterende dagen.`,
-          )) + cap
+          )) + cap + held
     );
   };
   return (

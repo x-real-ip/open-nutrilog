@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Profile } from '../../shared/types.ts';
 import { config, validTimeZone } from '../config.ts';
 import { nowIso, one, run } from '../db.ts';
-import { CARRY_KCAL_RANGE, DEFAULT_CARRY_KCAL, DEFAULT_MET, DEFAULT_NEAT, MAX_SHIFT_KCAL, OWN_TARGET_RANGE } from './targets.ts';
+import { BELOW_BMR_RANGE, CARRY_KCAL_RANGE, DEFAULT_BELOW_BMR_KCAL, DEFAULT_CARRY_KCAL, DEFAULT_MET, DEFAULT_NEAT, MAX_SHIFT_KCAL, OWN_TARGET_RANGE } from './targets.ts';
 
 const clockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
@@ -39,6 +39,8 @@ const fields = z.object({
     .default({ meals: [], weighIn: null, summary: null }),
   /** Your own rest-day target in kcal; null: worked out from your profile. */
   kcalOverride: z.number().int().min(OWN_TARGET_RANGE.min).max(OWN_TARGET_RANGE.max).nullable().default(null),
+  /** How far below the resting energy (BMR) the target may go, in kcal; 0: never below it. */
+  maxBelowBmrKcal: z.number().int().min(BELOW_BMR_RANGE.min).max(BELOW_BMR_RANGE.max).default(DEFAULT_BELOW_BMR_KCAL),
   /**
    * Making up for eating more or less on a day: `day` on the next day, `week` on the days left in the week (the
    * weekly average), `off` not at all. At most `carryMaxKcal` a day either way.

@@ -39,6 +39,7 @@ const WEEKDAYS = (): string[] => [
 ];
 const SHIFT_KCAL = [100, 200, 300, 400, 500];
 const CARRY_KCAL = [100, 150, 200, 250, 300, 400, 500];
+const BELOW_BMR_KCAL = [0, 250, 500, 750, 1000];
 const CARRY_MODES = (): { value: Profile['carryMode']; label: string; sub: string }[] => [
   { value: 'off', label: t('Off', 'Uit'), sub: t('Every day has its own target.', 'Elke dag heeft zijn eigen doel.') },
   { value: 'day', label: t('Next day', 'Volgende dag'), sub: t('Eat more today, get less tomorrow; eat less, get more.', 'Vandaag meer gegeten, morgen minder; minder gegeten, morgen meer.') },
@@ -495,6 +496,27 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
             </p>
           </>
         )}
+        <div className="field">
+          <span id="below-bmr">{t('At most below your resting energy (BMR)', 'Maximaal onder je ruststofwisseling (BMR)')}</span>
+          <div className="chips wrap" role="group" aria-labelledby="below-bmr">
+            {BELOW_BMR_KCAL.map((k) => (
+              <button key={k} type="button" aria-pressed={p.maxBelowBmrKcal === k} onClick={() => set('maxBelowBmrKcal', k)}>
+                {k === 0 ? t('Never below', 'Nooit onder') : `${k} kcal`}
+              </button>
+            ))}
+          </div>
+          <p className="faint small" style={{ margin: 0 }}>
+            {p.maxBelowBmrKcal === 0
+              ? t(
+                  'Your pace, lower days and making up for other days never take the target below your resting energy.',
+                  'Je tempo, lagere dagen en verrekenen met andere dagen brengen je doel nooit onder je ruststofwisseling.',
+                )
+              : t(
+                  `Your pace, lower days and making up for other days may take the target at most ${p.maxBelowBmrKcal} kcal below your resting energy; training comes on top. Going far below it for long is hard on your energy and your training.`,
+                  `Je tempo, lagere dagen en verrekenen met andere dagen mogen je doel hoogstens ${p.maxBelowBmrKcal} kcal onder je ruststofwisseling brengen; training komt erbovenop. Lang ver eronder zitten is zwaar voor je energie en je training.`,
+                )}
+          </p>
+        </div>
       </section>
 
       <section className="section stack" aria-label={t('Activity outside training', 'Activiteit buiten training')}>

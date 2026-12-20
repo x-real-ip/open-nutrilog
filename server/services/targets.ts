@@ -31,6 +31,9 @@ export const CARRY_KCAL_RANGE = { min: 50, max: 1000 };
 export const DEFAULT_CARRY_KCAL = 200;
 /** The range of an own target. */
 export const OWN_TARGET_RANGE = { min: 1000, max: 6000 };
+/** How far below the resting energy (BMR) a day's target may go, before training: your choice, 0 by default. */
+export const BELOW_BMR_RANGE = { min: 0, max: 1000 };
+export const DEFAULT_BELOW_BMR_KCAL = 0;
 
 export interface Body {
   sex: Sex;
@@ -55,6 +58,8 @@ export interface TargetSettings {
   shiftKcal?: number;
   /** Your own rest-day target, instead of maintenance plus the phase; null: worked out. */
   kcalOverride?: number | null;
+  /** How far below the BMR the target may go (0: never below it). */
+  maxBelowBmrKcal?: number;
 }
 
 /**
@@ -345,9 +350,11 @@ export function dailyTarget(
   }
 
   let rest = (own ?? base + adjust) + shift + (carry?.perDay ?? 0);
-  // The floor is the resting energy; an own target below it is your choice, so then that is the floor (higher days and
-  // making up for other days can't push below it either).
-  const floor = own !== null ? Math.min(b, own) : b;
+  // The floor is the resting energy minus what you allow below it. An own target below that is your choice, so then that
+  // is the floor (higher days and making up for other days can't push below it either).
+  const below = Math.min(Math.max(Math.round(s.maxBelowBmrKcal ?? DEFAULT_BELOW_BMR_KCAL), BELOW_BMR_RANGE.min), BELOW_BMR_RANGE.max);
+  const bmrFloor = b - below;
+  const floor = own !== null ? Math.min(bmrFloor, own) : bmrFloor;
   const floorHit = rest < floor;
   if (floorHit) {
     rest = floor;
@@ -355,15 +362,20 @@ export function dailyTarget(
       id: 'floor',
       kcal: floor,
       text:
-        floor === b
+        floor !== bmrFloor
           ? loc(
-              `That would be below your resting energy, so the target stays at ${kcalText(b).en} kcal. Eating less than that for long isn't good for you or your training; a slower pace gets you there too.`,
-              `Dat zou onder je ruststofwisseling komen, dus het doel blijft op ${kcalText(b).nl} kcal. Langere tijd minder eten is niet goed voor je of je training; rustiger aan brengt je er ook.`,
-            )
-          : loc(
               `That would be below your own target, so it stays at ${kcalText(floor).en} kcal.`,
               `Dat zou onder je eigen doel komen, dus het blijft op ${kcalText(floor).nl} kcal.`,
-            ),
+            )
+          : below === 0
+            ? loc(
+                `That would be below your resting energy, so the target stays at ${kcalText(b).en} kcal. You can allow a target below it in your profile.`,
+                `Dat zou onder je ruststofwisseling komen, dus het doel blijft op ${kcalText(b).nl} kcal. In je profiel kun je een doel daaronder toestaan.`,
+              )
+            : loc(
+                `That would be more than ${kcalText(below).en} kcal below your resting energy (${kcalText(b).en} kcal), the most you allow, so the target stays at ${kcalText(floor).en} kcal.`,
+                `Dat zou meer dan ${kcalText(below).nl} kcal onder je ruststofwisseling (${kcalText(b).nl} kcal) komen, het maximum dat je toestaat, dus het doel blijft op ${kcalText(floor).nl} kcal.`,
+              ),
     });
   }
 
