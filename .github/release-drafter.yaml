@@ -3,53 +3,59 @@ tag-template: "v$RESOLVED_VERSION"
 
 categories:
   - title: "🚀 Features"
-    labels:
-      - "feature"
-      - "enhancement"
+    semver-increment: minor
+    when:
+      labels:
+        - "feature"
+        - "enhancement"
 
   - title: "🐛 Bug Fixes"
-    labels:
-      - "fix"
-      - "bugfix"
-      - "bug"
+    semver-increment: patch
+    when:
+      labels:
+        - "fix"
+        - "bugfix"
+        - "bug"
 
   - title: "📚 Documentation"
-    labels:
-      - "documentation"
+    semver-increment: patch
+    when:
+      label: "documentation"
 
   - title: "🏗 Infrastructure"
-    labels:
-      - "infrastructure"
+    semver-increment: patch
+    when:
+      label: "infrastructure"
 
   - title: "🧰 Maintenance"
-    labels:
-      - "chore"
-change-template: "- $TITLE @$AUTHOR (#$NUMBER)"
+    semver-increment: patch
+    when:
+      label: "chore"
+
+  # Labels that only bump the version, without a section of their own.
+  - type: "version-resolver"
+    semver-increment: major
+    when:
+      labels:
+        - "breaking"
+        - "major"
+
+  - type: "version-resolver"
+    semver-increment: minor
+    when:
+      label: "minor"
+
+  - type: "version-resolver"
+    semver-increment: patch
+    when:
+      label: "patch"
+
+  # Nothing matched: a patch release.
+  - type: "version-resolver"
+    semver-increment: patch
+
+change-template: "- $CHANGE_TITLE @$CHANGE_AUTHOR ($CHANGE_REFERENCE)"
 change-title-escapes: '\<*_&'
-
-version-resolver:
-  major:
-    labels:
-      - breaking
-      - major
-
-  minor:
-    labels:
-      - feature
-      - enhancement
-      - minor
-
-  patch:
-    labels:
-      - patch
-      - bug
-      - bugfix
-      - fix
-      - documentation
-      - infrastructure
-      - chore
-
-  default: patch
 
 template: |
   ## Changes
