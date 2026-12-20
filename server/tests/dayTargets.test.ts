@@ -87,6 +87,20 @@ test('spec example through the API: 1982 on a rest day, 2222 once marked as a tr
   assert.equal((await call('PUT', `/api/days/${today}/mark`, { training: 'yes' })).status, 400);
 });
 
+test('how far below the BMR the target may go is a profile setting, 0 by default, at most 1000', async () => {
+  const fast = { ...spec, ratePctPerWeek: 1 };
+  let r = (await call('PUT', '/api/profile', fast)).body;
+  assert.equal(r.profile.maxBelowBmrKcal, 0);
+  assert.equal((await call('GET', `/api/targets/${today}`)).body.target.kcal, 1730);
+  await call('PUT', '/api/profile', { ...fast, maxBelowBmrKcal: 100 });
+  assert.equal((await call('GET', `/api/targets/${today}`)).body.target.kcal, 1630);
+  await call('PUT', '/api/profile', { ...fast, maxBelowBmrKcal: 500 });
+  assert.equal((await call('GET', `/api/targets/${today}`)).body.target.kcal, 1542);
+  assert.equal((await call('PUT', '/api/profile', { ...fast, maxBelowBmrKcal: 1001 })).status, 400);
+  r = (await call('GET', '/api/profile')).body;
+  assert.equal(r.profile.maxBelowBmrKcal, 500);
+});
+
 test('higher days and meal shares through the API; shares must add up to 100 %', async () => {
   await call('PUT', '/api/profile', { ...spec, shiftDays: [6, 7], shiftKcal: 300, mealShares: [{ mealId: 1, pct: 25 }, { mealId: 2, pct: 35 }, { mealId: 3, pct: 30 }, { mealId: 4, pct: 10 }] });
   const sat = (await call('GET', '/api/targets/2026-11-28')).body;

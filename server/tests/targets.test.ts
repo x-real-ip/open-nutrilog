@@ -99,6 +99,28 @@ test('safety floor: the target never goes below the BMR, with an explanation', (
   assert.match(t.steps.find((s) => s.id === 'floor')!.text.nl, /ruststofwisseling/);
 });
 
+test('below the BMR: as far as you allow, and making up for other days moves the target both ways', () => {
+  // 1 %/week: 2422 − 880 = 1542, 188 below the BMR of 1730.
+  const fast = { ...cut, ratePctPerWeek: 1 };
+  assert.equal(dailyTarget(man, fast).kcal, 1730, 'never below it by default');
+  const t = dailyTarget(man, { ...fast, maxBelowBmrKcal: 500 });
+  assert.equal(t.kcal, 1542);
+  assert.equal(t.floorHit, false);
+  // At most 100 below: kept at 1630, with the reason.
+  const held = dailyTarget(man, { ...fast, maxBelowBmrKcal: 100 });
+  assert.equal(held.kcal, 1630);
+  assert.equal(held.floorHit, true);
+  assert.match(held.steps.find((s) => s.id === 'floor')!.text.nl, /meer dan 100 kcal onder je ruststofwisseling \(1730 kcal\)/);
+  // Eating more or less the day before moves it, down to the floor (1230) and up.
+  assert.equal(dailyTarget(man, { ...fast, maxBelowBmrKcal: 500 }, { carry: carryNextDay(1500, 1631, 300) }).kcal, 1542 - 131);
+  assert.equal(dailyTarget(man, { ...fast, maxBelowBmrKcal: 500 }, { carry: carryNextDay(1500, 1369, 300) }).kcal, 1542 + 131);
+  assert.equal(dailyTarget(man, { ...fast, maxBelowBmrKcal: 200 }, { carry: carryNextDay(1500, 1800, 300) }).kcal, 1530);
+  // Training comes on top of the floor.
+  assert.equal(dailyTarget(man, { ...fast, maxBelowBmrKcal: 100 }, { workout: { minutes: 45, source: 'finished' } }).kcal, 1630 + 240);
+  // An own target below the floor is still followed.
+  assert.equal(dailyTarget(man, { ...cut, kcalOverride: 1100, maxBelowBmrKcal: 200 }).kcal, 1100);
+});
+
 test('explanations exist in both languages with the language\'s decimals', () => {
   const t = dailyTarget({ ...man, weightKg: 80.5 }, cut, { workout: { minutes: 45, source: 'finished' } });
   for (const s of t.steps) {

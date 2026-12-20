@@ -41,6 +41,8 @@ export interface Profile {
   reminders: { meals: { mealId: number; time: string }[]; weighIn: string | null; summary: string | null };
   /** Your own rest-day target in kcal (1000–6000); null: worked out. Training, higher days and making up for other days still apply. */
   kcalOverride: number | null;
+  /** How far below the resting energy (BMR) the target may go (0–1000 kcal); 0: never below it. */
+  maxBelowBmrKcal: number;
   /** Making up for eating more or less: on the next day, on the days left in the week (weekly average), or not. */
   carryMode: 'off' | 'day' | 'week';
   /** The most that moves a day's target, up or down (50–1000 kcal). */

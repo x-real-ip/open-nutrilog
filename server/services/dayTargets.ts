@@ -27,6 +27,7 @@ export function settingsOf(p: Profile): TargetSettings {
     shiftDays: p.shiftDays,
     shiftKcal: p.shiftKcal,
     kcalOverride: p.kcalOverride,
+    maxBelowBmrKcal: p.maxBelowBmrKcal,
   };
 }
 

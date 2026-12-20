@@ -74,8 +74,8 @@ export default function TargetsPage() {
           </li>
           <li>
             {t(
-              'A cut is at most 1 % of your weight a week, a bulk at most 0.5 %. The target never goes below your resting energy.',
-              'Afvallen gaat met hooguit 1 % van je gewicht per week, aankomen met hooguit 0,5 %. Het doel gaat nooit onder je ruststofwisseling.',
+              'A cut is at most 1 % of your weight a week, a bulk at most 0.5 %. The target goes below your resting energy only as far as you allow in your profile.',
+              'Afvallen gaat met hooguit 1 % van je gewicht per week, aankomen met hooguit 0,5 %. Het doel gaat alleen zo ver onder je ruststofwisseling als je in je profiel toestaat.',
             )}
           </li>
           <li>
