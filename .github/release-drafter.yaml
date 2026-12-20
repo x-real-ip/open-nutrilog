@@ -1,8 +1,10 @@
 name-template: "v$RESOLVED_VERSION"
 tag-template: "v$RESOLVED_VERSION"
 
+# Each change goes in the first category it matches (as before v8), not in every one.
 categories:
   - title: "🚀 Features"
+    exclusive: true
     semver-increment: minor
     when:
       labels:
@@ -10,6 +12,7 @@ categories:
         - "enhancement"
 
   - title: "🐛 Bug Fixes"
+    exclusive: true
     semver-increment: patch
     when:
       labels:
@@ -18,16 +21,19 @@ categories:
         - "bug"
 
   - title: "📚 Documentation"
+    exclusive: true
     semver-increment: patch
     when:
       label: "documentation"
 
   - title: "🏗 Infrastructure"
+    exclusive: true
     semver-increment: patch
     when:
       label: "infrastructure"
 
   - title: "🧰 Maintenance"
+    exclusive: true
     semver-increment: patch
     when:
       label: "chore"
