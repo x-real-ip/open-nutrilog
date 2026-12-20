@@ -141,6 +141,24 @@ function RemindersSection({ meals, value, onChange }: { meals: Meal[]; value: Pr
           'Een melding als er op de tijd van een maaltijd nog niets gelogd is, als je je nog niet gewogen hebt, en een samenvatting van je dag. Laat een tijd leeg om hem over te slaan. Meldingen zijn per apparaat.',
         )}
       </p>
+      <Help
+        more={
+          <>
+            <p>
+              {t(
+                'Each reminder comes at most once a day, within half an hour after its time, in your profile’s time zone. A meal reminder only comes when nothing is logged in that meal yet, the weigh-in reminder only when you haven’t weighed yourself that day.',
+                'Elke herinnering komt hoogstens één keer per dag, binnen een half uur na de tijd, in de tijdzone van je profiel. Een maaltijdherinnering komt alleen als er in die maaltijd nog niets gelogd is, de weegherinnering alleen als je je die dag nog niet gewogen hebt.',
+              )}
+            </p>
+            <p>
+              {t(
+                'The times are saved with the profile and count for every device; whether a device gets them, you turn on per device with the button below.',
+                'De tijden worden met het profiel opgeslagen en gelden voor elk apparaat; of een apparaat ze krijgt, zet je per apparaat aan met de knop hieronder.',
+              )}
+            </p>
+          </>
+        }
+      />
       {support === 'supported' ? (
         <div className="stack" style={{ gap: 6 }}>
           <button type="button" className="btn block" disabled={busy} onClick={() => void toggle()}>
@@ -401,6 +419,12 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
                 </button>
               ))}
             </div>
+            <Help
+              hint={t(
+                'Applies right away. The explanations of your target, the reminders and the AI coach follow it too.',
+                'Geldt meteen. De uitleg bij je doel, de herinneringen en de AI-coach volgen hem ook.',
+              )}
+            />
           </div>
           <div className="field">
             <span>{t('Open the app on', 'App openen op')}</span>
@@ -412,6 +436,12 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
                 {t('Today', 'Vandaag')}
               </button>
             </div>
+            <Help
+              hint={t(
+                'Diary: log straight away. Today: see your budget, macros and what came along from earlier days first.',
+                'Dagboek: meteen loggen. Vandaag: eerst je budget, macro’s en wat er van eerdere dagen meekwam zien.',
+              )}
+            />
           </div>
           <label className="field">
             <span>{t('Time zone', 'Tijdzone')}</span>
@@ -431,6 +461,18 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
               `Een dag in het dagboek loopt van middernacht tot middernacht in deze zone. Leeg betekent de standaard van de server (${info.timeZone}).`,
             )}
           </p>
+          <Help
+            more={
+            <>
+              <p>
+                {t(
+                  'Use a name such as Europe/Amsterdam or America/New_York. It decides when a day starts for the diary, training days, fasting and the times of your reminders. Set it when you travel for long; for a short trip the server’s zone is usually fine.',
+                  'Gebruik een naam zoals Europe/Amsterdam of America/New_York. Het bepaalt wanneer een dag begint voor het dagboek, trainingsdagen, vasten en de tijden van je herinneringen. Stel het in als je lang op reis bent; voor een korte reis is de zone van de server meestal prima.',
+                )}
+              </p>
+            </>
+          }
+          />
         </section>
   );
 
@@ -471,6 +513,18 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
               </button>
             ))}
           </div>
+          <Help
+            more={
+            <>
+              <p>
+                {t(
+                  'Only used for the formula: with the same age, height and weight, a man’s resting energy is 166 kcal higher than a woman’s, because men have more muscle on average.',
+                  'Alleen voor de formule: bij dezelfde leeftijd, lengte en gewicht is de ruststofwisseling van een man 166 kcal hoger dan die van een vrouw, omdat mannen gemiddeld meer spiermassa hebben.',
+                )}
+              </p>
+            </>
+          }
+          />
         </div>
         <div className="grid-3">
           <SettingNumber label={t('Age', 'Leeftijd')} value={p.age} range={limits.age} required={false} onChange={(v) => set('age', v === null ? null : Math.round(v))} />
@@ -494,6 +548,18 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
                 {t(
                   'Each day uses the weight of that day (your latest weigh-in up to then), so your target follows as you lose or gain.',
                   'Elke dag gebruikt het gewicht van die dag (je laatste weging tot dan), dus je doel beweegt mee als je afvalt of aankomt.',
+                )}
+              </p>
+              <p>
+                {t(
+                  'What each one does: 1 kg more is 10 kcal more resting energy, 1 cm more 6 kcal, a year older 5 kcal less. Your weight also sets your protein (grams per kg) and the kcal of your pace (a % of your weight).',
+                  'Wat elk getal doet: 1 kg meer is 10 kcal meer ruststofwisseling, 1 cm meer 6 kcal, een jaar ouder 5 kcal minder. Je gewicht bepaalt ook je eiwit (gram per kg) en hoeveel kcal je tempo is (een % van je gewicht).',
+                )}
+              </p>
+              <p>
+                {t(
+                  'The formula is an estimate: for most people it is within about 10 % of what they really burn. Weigh yourself a few times a week; the app then learns your real maintenance (see What you burn).',
+                  'De formule is een schatting: voor de meeste mensen zit hij binnen ongeveer 10 % van wat ze echt verbruiken. Weeg je een paar keer per week; dan leert de app je echte onderhoud (zie Wat je verbruikt).',
                 )}
               </p>
             </>
@@ -541,8 +607,14 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
               </p>
               <p>
                 {t(
-                  'Once there are enough weeks of logged days and weigh-ins, the app estimates your maintenance from your own data (how your weight moved on what you ate), and that estimate counts more and more instead of this factor.',
-                  'Zodra er genoeg weken met gelogde dagen en wegingen zijn, schat de app je onderhoud uit je eigen gegevens (hoe je gewicht veranderde bij wat je at), en telt die schatting steeds zwaarder mee in plaats van deze factor.',
+                  'Your own maintenance: once there are 14 days with at least 10 days ticked as complete and 8 weigh-ins, the app works out your maintenance from the last 4 weeks: what you ate on average, minus the energy in how your trend weight moved. It is mixed with this factor, and counts fully after 28 complete days. It moves at most 150 kcal a week, so one odd week doesn’t throw your target.',
+                  'Je eigen onderhoud: zodra er 14 dagen zijn met minstens 10 als compleet aangevinkte dagen en 8 wegingen, rekent de app je onderhoud uit over de laatste 4 weken: wat je gemiddeld at, min de energie in hoe je trendgewicht veranderde. Het wordt gemengd met deze factor, en telt volledig na 28 complete dagen. Het verschuift hooguit 150 kcal per week, zodat één rare week je doel niet omgooit.',
+                )}
+              </p>
+              <p>
+                {t(
+                  'Until then, if your weight moves differently from your pace for a few weeks (while you log everything), adjust this factor a step: 0.1 is about 150–200 kcal a day for most people.',
+                  'Tot die tijd: beweegt je gewicht een paar weken anders dan je tempo (terwijl je alles logt), schuif deze factor dan een stap: 0,1 is voor de meeste mensen ongeveer 150–200 kcal per dag.',
                 )}
               </p>
             </>
@@ -568,6 +640,22 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
             range={limits.trainingMinutes}
             onChange={(v) => set('trainingMinutes', v === null ? NaN : Math.round(v))}
             hint={t('Counts when you mark a day as a training day before you train.', 'Telt als je een dag als trainingsdag markeert voordat je traint.')}
+            more={
+            <>
+              <p>
+                {t(
+                  'A workout from Open Strength counts with its real length instead, also one still going (with the minutes so far). This length is only for days you mark as “Training today” yourself.',
+                  'Een training uit Open Strength telt in plaats daarvan met de echte duur, ook een die nog loopt (met de minuten tot nu toe). Deze duur is alleen voor dagen die je zelf als “Training vandaag” markeert.',
+                )}
+              </p>
+              <p>
+                {t(
+                  'Count the time you are really working, not the drive or the changing room. More than 2 hours does not count. Mark a day as “not a training day” and no training counts, not even from Open Strength.',
+                  'Tel de tijd dat je echt bezig bent, niet de reis of de kleedkamer. Meer dan 2 uur telt niet mee. Markeer je een dag als “geen trainingsdag”, dan telt er geen training, ook niet uit Open Strength.',
+                )}
+              </p>
+            </>
+          }
           />
           <SettingNumber
             label={t('Intensity', 'Intensiteit')}
@@ -577,6 +665,22 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
             digits={1}
             onChange={(v) => set('metStrength', v ?? NaN)}
             hint={t('Strength training is about 5; circuit training 6–8.', 'Krachttraining is ongeveer 5; circuittraining 6–8.')}
+            more={
+            <>
+              <p>
+                {t(
+                  'MET says how many times your resting energy an activity costs. Some values from the Compendium of Physical Activities: light strength training 3.5, hard strength training 5–6, circuit training 8, cycling at an easy pace 4, running at 10 km/h about 10.',
+                  'MET zegt hoeveel keer je ruststofwisseling een activiteit kost. Een paar waarden uit het Compendium of Physical Activities: lichte krachttraining 3,5, zware krachttraining 5–6, circuittraining 8, rustig fietsen 4, hardlopen op 10 km/u ongeveer 10.',
+                )}
+              </p>
+              <p>
+                {t(
+                  'Long rests between sets bring the average down: with a lot of rest, 3.5–4 is closer to the truth.',
+                  'Lange pauzes tussen sets halen het gemiddelde omlaag: met veel rust zit 3,5–4 dichter bij de waarheid.',
+                )}
+              </p>
+            </>
+          }
           />
         </div>
         <SettingNumber
@@ -632,6 +736,30 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
             }[p.phase]
           }
         </p>
+        <Help
+          more={
+          <>
+            <p>
+              {t(
+                'Lose fat: a deficit set by your pace; protein goes up to 2.0 g per kg automatically, to keep your muscle while you lose.',
+                'Afvallen: een tekort dat je tempo bepaalt; eiwit gaat automatisch naar 2,0 g per kg, om je spieren te houden terwijl je afvalt.',
+              )}
+            </p>
+            <p>
+              {t(
+                'Maintain: no deficit or surplus. Once the app knows your own maintenance, your target follows what you really burn.',
+                'Op gewicht: geen tekort of overschot. Zodra de app je eigen onderhoud kent, volgt je doel wat je echt verbruikt.',
+              )}
+            </p>
+            <p>
+              {t(
+                'Build: a small surplus to gain muscle. Faster than 0.5 % a week mostly adds fat. Open Strength, when linked, reads your phase too.',
+                'Aankomen: een klein overschot om spier op te bouwen. Sneller dan 0,5 % per week zet vooral vet aan. Open Strength leest je fase ook, als het gekoppeld is.',
+              )}
+            </p>
+          </>
+          }
+        />
         {p.phase !== 'maintain' && (
           <SettingNumber
             label={t('Pace', 'Tempo')}
@@ -679,6 +807,22 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
               'Worked out: maintenance plus your pace. My own: a fixed number for a rest day, for example from a dietitian.',
               'Berekend: onderhoud plus je tempo. Zelf instellen: een vast getal voor een rustdag, bijvoorbeeld van een diëtist.',
             )}
+            more={
+            <>
+              <p>
+                {t(
+                  'With your own target, your weight, activity and pace no longer change the number; the app still works out your maintenance, and the energy balance on Today and in the diary stays measured against what you really burn.',
+                  'Met een eigen doel veranderen je gewicht, activiteit en tempo het getal niet meer; de app rekent je onderhoud nog wel uit, en de energiebalans op Vandaag en in het dagboek blijft gemeten tegen wat je echt verbruikt.',
+                )}
+              </p>
+              <p>
+                {t(
+                  'Worked out is the better choice when you weigh yourself regularly: it follows your weight and, later, your own maintenance.',
+                  'Berekend is de betere keus als je je regelmatig weegt: het volgt je gewicht en, later, je eigen onderhoud.',
+                )}
+              </p>
+            </>
+          }
           />
         </div>
         {p.kcalOverride !== null && (
@@ -692,6 +836,22 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
               'Replaces maintenance plus your pace. Training days, higher days and making up for other days still apply, and the macros follow it.',
               'Vervangt onderhoud plus je tempo. Trainingsdagen, hogere dagen en verrekenen met andere dagen blijven gelden, en de macro’s volgen het.',
             )}
+            more={
+            <>
+              <p>
+                {t(
+                  'Fill in what you eat on a day without training: training days get their training energy on top.',
+                  'Vul in wat je eet op een dag zonder training: trainingsdagen krijgen hun trainingsenergie erbovenop.',
+                )}
+              </p>
+              <p>
+                {t(
+                  'Below your resting energy is allowed, with a note on Today. When it is below the floor set under “At most below your resting energy”, your own target is the floor: lower days and making up for other days don’t go below it.',
+                  'Onder je ruststofwisseling mag, met een melding op Vandaag. Ligt het onder de grens bij “Maximaal onder je ruststofwisseling”, dan is je eigen doel de ondergrens: lagere dagen en verrekenen gaan er niet onder.',
+                )}
+              </p>
+            </>
+          }
           />
         )}
         <SettingNumber
@@ -753,6 +913,22 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
               'Eat more on the days you pick, such as the weekend. The other days get a bit less, so your week adds up to the same and your pace doesn’t change.',
               'Eet meer op de dagen die je kiest, zoals het weekend. De andere dagen krijgen iets minder, zodat je week hetzelfde uitkomt en je tempo niet verandert.',
             )}
+            more={
+            <>
+              <p>
+                {t(
+                  'Handy for a weekend with a dinner out, or days you train hard. Example: Saturday and Sunday +300 kcal; the other five days get 120 kcal less each (300 × 2 / 5).',
+                  'Handig voor een weekend met een etentje, of dagen waarop je zwaar traint. Voorbeeld: zaterdag en zondag +300 kcal; de andere vijf dagen krijgen elk 120 kcal minder (300 × 2 / 5).',
+                )}
+              </p>
+              <p>
+                {t(
+                  'Pick up to 6 days; with all 7 there is nothing left to give it back. A lower day doesn’t go below your floor; then the week comes out a little higher.',
+                  'Kies hoogstens 6 dagen; met alle 7 is er niets meer om het van terug te halen. Een lagere dag gaat niet onder je ondergrens; dan komt de week iets hoger uit.',
+                )}
+              </p>
+            </>
+          }
           />
         </div>
         {p.shiftDays.length > 0 && (
@@ -769,6 +945,17 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
                 `${p.shiftDays.length} dag${p.shiftDays.length === 1 ? '' : 'en'} +${p.shiftKcal} kcal; de andere ${7 - p.shiftDays.length} dagen krijgen elk ${Math.round((p.shiftKcal * p.shiftDays.length) / (7 - p.shiftDays.length))} kcal minder.`,
               )
             }
+            hint={t('What each higher day gets on top of its target.', 'Wat elke hogere dag bovenop zijn doel krijgt.')}
+            more={
+            <>
+              <p>
+                {t(
+                  'The more days and the higher the extra, the more the other days give up: 2 days of +600 means 240 kcal less on each of the other 5. Keep the lower days easy to stick to.',
+                  'Hoe meer dagen en hoe hoger het extra, hoe meer de andere dagen inleveren: 2 dagen +600 betekent 240 kcal minder op elk van de andere 5. Houd de lagere dagen goed vol te houden.',
+                )}
+              </p>
+            </>
+          }
           />
         )}
 
@@ -830,6 +1017,22 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
               'The most one day’s target moves, up or down. A low limit keeps days steady; a high one makes up faster.',
               'Hoeveel het doel van één dag hoogstens omhoog of omlaag gaat. Een lage grens houdt dagen rustig; een hoge verrekent sneller.',
             )}
+            more={
+            <>
+              <p>
+                {t(
+                  'The limit works both ways: eat 1000 kcal less with a limit of 300 and the next day gets only 300 more. What goes past it is let go, so one big day doesn’t follow you for a week.',
+                  'De grens werkt beide kanten op: eet je 1000 kcal minder met een grens van 300, dan krijgt de volgende dag maar 300 meer. Wat erboven uitkomt, laten we gaan, zodat één grote dag je niet een week achtervolgt.',
+                )}
+              </p>
+              <p>
+                {t(
+                  'Making up can’t take a day below your floor (resting energy minus what you allow below it); Today then says not all of it applied.',
+                  'Verrekenen kan een dag niet onder je ondergrens brengen (ruststofwisseling min wat je eronder toestaat); Vandaag zegt dan dat niet alles eraf ging.',
+                )}
+              </p>
+            </>
+          }
           />
         )}
       </section>
@@ -911,6 +1114,16 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
               'Automatic is 2.0 g per kg when losing fat (to keep your muscle) and 1.8 g otherwise.',
               'Automatisch is 2,0 g per kg bij afvallen (om je spieren te houden) en anders 1,8 g.',
             )}
+            more={
+            <>
+              <p>
+                {t(
+                  'Protein (4 kcal a gram) comes off your target first, then fat, and carbohydrates get what is left. It uses your weight of that day, so it follows as you lose or gain.',
+                  'Eiwit (4 kcal per gram) gaat eerst van je doel af, dan vet, en koolhydraten krijgen wat overblijft. Het gebruikt je gewicht van die dag, dus het beweegt mee als je afvalt of aankomt.',
+                )}
+              </p>
+            </>
+          }
           />
         </div>
         {p.proteinGPerKg !== null && (
@@ -923,6 +1136,16 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
             onChange={(v) => set('proteinGPerKg', v ?? NaN)}
             effect={p.weightKg ? t(`At ${kg(p.weightKg)} kg that is ${Math.round(p.proteinGPerKg * p.weightKg)} g a day.`, `Bij ${kg(p.weightKg)} kg is dat ${Math.round(p.proteinGPerKg * p.weightKg)} g per dag.`) : null}
             hint={t('1.6–2.2 g per kg is the usual range for strength training.', '1,6–2,2 g per kg is gebruikelijk bij krachttraining.')}
+            more={
+            <>
+              <p>
+                {t(
+                  'More protein leaves fewer carbohydrates for the same calories. With a lot of body fat, grams per kg of body weight run high; a lower number (such as 1.6) is then usually enough.',
+                  'Meer eiwit laat minder koolhydraten over bij dezelfde calorieën. Met veel lichaamsvet komt gram per kg lichaamsgewicht hoog uit; een lager getal (zoals 1,6) is dan meestal genoeg.',
+                )}
+              </p>
+            </>
+          }
           />
         )}
         <label className="row" style={{ gap: 12 }}>
@@ -934,6 +1157,22 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
             'On: what training adds goes to carbohydrates, the fuel for training. Off: it is shared out over fat and carbohydrates like the rest of the day.',
             'Aan: wat training toevoegt, gaat naar koolhydraten, de brandstof voor training. Uit: het wordt over vet en koolhydraten verdeeld zoals de rest van de dag.',
           )}
+          more={
+          <>
+            <p>
+              {t(
+                'Example, a workout of 240 kcal: on, 60 g carbohydrates extra; off, 7 g fat and 45 g carbohydrates extra (a quarter fat, the rest carbohydrates).',
+                'Voorbeeld, een training van 240 kcal: aan, 60 g koolhydraten extra; uit, 7 g vet en 45 g koolhydraten extra (een kwart vet, de rest koolhydraten).',
+              )}
+            </p>
+            <p>
+              {t(
+                'Fat (9 kcal a gram) is at least 25 % of your rest-day calories, enough for your hormones; protein stays the same on every day.',
+                'Vet (9 kcal per gram) is minstens 25 % van je calorieën op een rustdag, genoeg voor je hormonen; eiwit is elke dag hetzelfde.',
+              )}
+            </p>
+          </>
+          }
         />
       </section>
 
@@ -974,6 +1213,24 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
             ? t(`Total ${sharesTotal} % (has to be 100 %). The diary then shows a target per meal.`, `Totaal ${sharesTotal} % (moet 100 % zijn). Het dagboek toont dan een doel per maaltijd.`)
             : t('Optional: split your day’s target over the meals, and the diary shows a target per meal.', 'Optioneel: verdeel je dagdoel over de maaltijden, dan toont het dagboek een doel per maaltijd.')}
         </p>
+        <Help
+          more={
+          <>
+            <p>
+              {t(
+                'Each meal gets its share of that day’s target, so on a training day or a higher day every meal gets more. A hidden meal’s share is spread over the others.',
+                'Elke maaltijd krijgt zijn deel van het doel van die dag, dus op een trainingsdag of hogere dag krijgt elke maaltijd meer. Het deel van een verborgen maaltijd wordt over de andere verdeeld.',
+              )}
+            </p>
+            <p>
+              {t(
+                'The usual split is breakfast 25 %, lunch 35 %, dinner 30 % and snacks 10 %; change it to how you really eat, for example less at breakfast when you fast in the morning.',
+                'De gebruikelijke verdeling is ontbijt 25 %, lunch 35 %, avondeten 30 % en tussendoortjes 10 %; pas hem aan aan hoe je echt eet, bijvoorbeeld minder bij het ontbijt als je ’s ochtends vast.',
+              )}
+            </p>
+          </>
+          }
+        />
         </section>
       </section>
 
@@ -993,6 +1250,22 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
             range={limits.fastingGoalHours}
             onChange={(v) => set('fastingGoalHours', v === null ? NaN : Math.round(v))}
             hint={t('What a new fast starts with; you can change it per fast. 16 hours is the usual 16:8.', 'Waarmee een nieuwe vast begint; je kunt het per vast aanpassen. 16 uur is het gebruikelijke 16:8.')}
+            more={
+            <>
+              <p>
+                {t(
+                  'Start and end a fast on Today. You can start it back in time (when you forgot) and plan the end ahead. 12 hours is an easy start; 16:8 is the most common; 18–20 hours is for those used to it.',
+                  'Start en stop een vast op Vandaag. Je kunt hem terug in de tijd starten (als je het vergat) en het einde vooruit plannen. 12 uur is een makkelijke start; 16:8 is het meest gebruikt; 18–20 uur is voor wie eraan gewend is.',
+                )}
+              </p>
+              <p>
+                {t(
+                  'Fasting changes nothing in your targets: what you eat counts for the day you eat it.',
+                  'Vasten verandert niets aan je doelen: wat je eet, telt voor de dag waarop je het eet.',
+                )}
+              </p>
+            </>
+          }
           />
         )}
         <p className="faint small" style={{ margin: 0 }}>
