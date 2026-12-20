@@ -35,7 +35,9 @@ for (const lang of ['en', 'nl'] as const) {
     const week = page.getByRole('region', { name: T('Over the week', 'Over de week') });
     await week.getByRole('button', { name: T('Sat', 'za'), exact: true }).click();
     await week.getByRole('button', { name: T('Sun', 'zo'), exact: true }).click();
-    await expect(week.getByRole('button', { name: '+300 kcal' })).toHaveAttribute('aria-pressed', 'true');
+    // Picking a day starts the extra at 300 kcal; the field shows what the other days give back.
+    await expect(week.getByLabel(T('Extra on those days (kcal)', 'Extra op die dagen (kcal)'))).toHaveValue('300');
+    await expect(week).toContainText(T('the other 5 days get 120 kcal less each', 'de andere 5 dagen krijgen elk 120 kcal minder'));
     const perMeal = page.getByRole('region', { name: T('Per meal', 'Per maaltijd') });
     await perMeal.getByRole('button', { name: T('Use a usual split', 'Gebruikelijke verdeling') }).click();
     await expect(perMeal).toContainText(T('Total 100 %', 'Totaal 100 %'));

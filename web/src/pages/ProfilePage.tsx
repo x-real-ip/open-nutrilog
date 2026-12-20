@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { Language, Meal, Phase, PicnicStatus, Profile, Sex } from '@shared/types.ts';
+import type { Language, Meal, Phase, PicnicStatus, Profile, ProfileLimits, Sex, TargetResponse } from '@shared/types.ts';
 import { api } from '../api.ts';
 import { useInfo, useRefreshInfo, useSetLanguage } from '../App.tsx';
-import { FAST_GOALS } from '../components/FastingCard.tsx';
+import { Help, outOfRange, SettingNumber } from '../components/SettingField.tsx';
 import { WeighInImportSheet } from '../components/WeighInImportSheet.tsx';
 import { ErrorState, Loading, toast, useLoad } from '../components/ui.tsx';
 import { disableNotifications, enableNotifications, notificationsOn, pushSupport } from '../notifications.ts';
@@ -19,14 +19,16 @@ const LANGUAGES: { id: Language; label: string }[] = [
   { id: 'nl', label: 'Nederlands' },
 ];
 
-const NEAT = (): { value: number; label: string; sub: string }[] => [
+/** A guide for the activity factor: what each step looks like. You type your own value. */
+const NEAT_GUIDE = (): { value: number; label: string; sub: string }[] => [
   { value: 1.2, label: t('Mostly sitting', 'Vooral zittend'), sub: t('Desk job, little walking', 'Kantoorwerk, weinig lopen') },
   { value: 1.4, label: t('Some walking', 'Wat lopen'), sub: t('Desk job, but on your feet now and then; 5–8k steps', 'Kantoorwerk, maar af en toe op de been; 5–8k stappen') },
   { value: 1.55, label: t('On your feet a lot', 'Veel op de been'), sub: t('Retail, teaching, lots of walking; 10k+ steps', 'Winkel, onderwijs, veel lopen; 10k+ stappen') },
   { value: 1.7, label: t('Physical work', 'Lichamelijk werk'), sub: t('Construction, warehouse, care', 'Bouw, magazijn, zorg') },
 ];
 
-const RATES: Record<Phase, number[]> = { cut: [0.25, 0.5, 0.75, 1], maintain: [], bulk: [0.25, 0.5] };
+/** The pace a phase starts at when you switch to it. */
+const START_RATE: Record<Phase, number> = { cut: 0.5, maintain: 0, bulk: 0.25 };
 
 const WEEKDAYS = (): string[] => [
   t('Mon', 'ma'),
@@ -37,14 +39,35 @@ const WEEKDAYS = (): string[] => [
   t('Sat', 'za'),
   t('Sun', 'zo'),
 ];
-const SHIFT_KCAL = [100, 200, 300, 400, 500];
-const CARRY_KCAL = [100, 150, 200, 250, 300, 400, 500];
-const BELOW_BMR_KCAL = [0, 250, 500, 750, 1000];
 const CARRY_MODES = (): { value: Profile['carryMode']; label: string; sub: string }[] => [
   { value: 'off', label: t('Off', 'Uit'), sub: t('Every day has its own target.', 'Elke dag heeft zijn eigen doel.') },
   { value: 'day', label: t('Next day', 'Volgende dag'), sub: t('Eat more today, get less tomorrow; eat less, get more.', 'Vandaag meer gegeten, morgen minder; minder gegeten, morgen meer.') },
   { value: 'week', label: t('Weekly average', 'Weekgemiddelde'), sub: t('Spread over the days left in the week.', 'Verdeeld over de resterende dagen van de week.') },
 ];
+
+/** +240, −755. */
+const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}`;
+
+/** The numbers of the form that are out of range (or empty where needed), by name, for the save check. */
+function invalidSettings(p: ProfileInput, limits: ProfileLimits): string[] {
+  const checks: [boolean, string][] = [
+    [p.age !== null && outOfRange(p.age, limits.age), t('age', 'leeftijd')],
+    [p.heightCm !== null && outOfRange(p.heightCm, limits.heightCm), t('height', 'lengte')],
+    [p.weightKg !== null && outOfRange(p.weightKg, limits.weightKg), t('weight', 'gewicht')],
+    [outOfRange(p.neat, limits.neat), t('activity outside training', 'activiteit buiten training')],
+    [p.phase !== 'maintain' && outOfRange(p.ratePctPerWeek, { min: limits.ratePctPerWeek.min, max: limits.ratePctPerWeekByPhase[p.phase] }), t('pace', 'tempo')],
+    [p.proteinGPerKg !== null && outOfRange(p.proteinGPerKg, limits.proteinGPerKg), t('protein per kg', 'eiwit per kg')],
+    [outOfRange(p.trainingMinutes, limits.trainingMinutes), t('training length', 'trainingsduur')],
+    [outOfRange(p.metStrength, limits.metStrength), t('intensity', 'intensiteit')],
+    [outOfRange(p.workoutEnergyShare, limits.workoutEnergyShare), t('training energy', 'trainingsenergie')],
+    [p.kcalOverride !== null && outOfRange(p.kcalOverride, limits.kcalOverride), t('own target', 'eigen doel')],
+    [outOfRange(p.maxBelowBmrKcal, limits.maxBelowBmrKcal), t('below your resting energy', 'onder je ruststofwisseling')],
+    [p.carryMode !== 'off' && outOfRange(p.carryMaxKcal, limits.carryMaxKcal), t('making up limit', 'grens voor verrekenen')],
+    [p.shiftDays.length > 0 && outOfRange(p.shiftKcal, limits.shiftKcal), t('extra on higher days', 'extra op hogere dagen')],
+    [p.fasting && outOfRange(p.fastingGoalHours, limits.fastingGoalHours), t('fasting goal', 'vastendoel')],
+  ];
+  return checks.filter(([bad]) => bad).map(([, name]) => name);
+}
 
 /** Strip server-only fields so a saved profile can be sent back as is. */
 function input(p: Profile): ProfileInput {
@@ -251,7 +274,8 @@ export default function ProfilePage() {
 }
 
 /** The profile form. A new profile starts from the server's defaults, so a new field needs no default here. */
-function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaults: ProfileInput }; reload: () => void }) {
+function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaults: ProfileInput; limits: ProfileLimits }; reload: () => void }) {
+  const limits = data.limits;
   const info = useInfo();
   const refreshInfo = useRefreshInfo();
   const setLanguage = useSetLanguage();
@@ -271,6 +295,30 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
   const set = <K extends keyof ProfileInput>(k: K, v: ProfileInput[K]) => setP((cur) => ({ ...cur, [k]: v }));
   // Unsaved changes keep the save button in view while you scroll.
   const dirty = !!saved && JSON.stringify({ ...p, language: saved.language }) !== JSON.stringify(input(saved));
+  const invalid = invalidSettings(p, limits);
+
+  // Today's target with the form as it is, from the server's target engine (nothing is saved). Waits until you stop
+  // typing, and only asks with settings in range; the last answer wins.
+  const [whatIf, setWhatIf] = useState<TargetResponse | null>(null);
+  const formKey = JSON.stringify({ ...p, language: getLang() });
+  useEffect(() => {
+    if (invalid.length) {
+      setWhatIf(null);
+      return;
+    }
+    let current = true;
+    const timer = setTimeout(() => {
+      api
+        .whatIfTarget(JSON.parse(formKey))
+        .then((r) => current && setWhatIf(r))
+        .catch(() => current && setWhatIf(null));
+    }, 400);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formKey, invalid.length]);
   /** A deleted meal leaves the split (the server scales the rest back to 100 %) and the reminders; take both over. */
   const mealDeleted = async () => {
     const { profile } = await api.profile();
@@ -313,6 +361,10 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
     });
 
   const save = async () => {
+    if (invalid.length) {
+      setFormError(t(`Check these settings first: ${invalid.join(', ')}.`, `Controleer eerst deze instellingen: ${invalid.join(', ')}.`));
+      return;
+    }
     if (p.mealShares.length && sharesTotal !== 100) {
       setFormError(t(`The shares per meal add up to ${sharesTotal} %; make that 100 %, or clear them.`, `De verdeling per maaltijd komt uit op ${sharesTotal} %; maak daar 100 % van, of wis hem.`));
       return;
@@ -331,10 +383,10 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
     }
   };
 
+  // Switching phase keeps your pace when it fits the new phase, else starts at its usual one.
   const choosePhase = (phase: Phase) => {
-    setP((cur) => ({ ...cur, phase, ratePctPerWeek: RATES[phase].includes(cur.ratePctPerWeek) ? cur.ratePctPerWeek : (RATES[phase][1] ?? RATES[phase][0] ?? cur.ratePctPerWeek) }));
+    setP((cur) => ({ ...cur, phase, ratePctPerWeek: cur.ratePctPerWeek > 0 && cur.ratePctPerWeek <= limits.ratePctPerWeekByPhase[phase] ? cur.ratePctPerWeek : START_RATE[phase] }));
   };
-  const perWeekKg = (rate: number) => (p.weightKg ? ` · ${kg((rate / 100) * p.weightKg)} kg` : '');
 
   /** Language, start page and time zone: first when setting up (the language most of all), else at the end. */
   const appSection = (
@@ -400,6 +452,12 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
       {/* You: what the energy formula needs, and your weigh-ins. */}
       <section className="section stack" aria-label={t('About you', 'Over jou')}>
         <h2>{t('About you', 'Over jou')}</h2>
+        <p className="faint small" style={{ margin: 0 }}>
+          {t(
+            'Sex, age, height and weight give your resting energy (BMR): what your body burns lying still for a day. Everything else is built on it.',
+            'Geslacht, leeftijd, lengte en gewicht bepalen je ruststofwisseling (BMR): wat je lichaam op een dag in rust verbruikt. Al het andere wordt daarop gebouwd.',
+          )}
+        </p>
         <label className="field">
           <span>{t('Name', 'Naam')}</span>
           <input className="input" value={p.name} maxLength={60} onChange={(e) => set('name', e.target.value)} />
@@ -415,16 +473,32 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
           </div>
         </div>
         <div className="grid-3">
-          <NumberField label={t('Age', 'Leeftijd')} value={p.age} digits={0} onChange={(v) => set('age', v === null ? null : Math.round(v))} />
-          <NumberField label={t('Height', 'Lengte')} suffix="cm" value={p.heightCm} digits={0} onChange={(v) => set('heightCm', v)} />
-          <NumberField label={t('Weight', 'Gewicht')} suffix="kg" value={p.weightKg} onChange={(v) => set('weightKg', v)} />
+          <SettingNumber label={t('Age', 'Leeftijd')} value={p.age} range={limits.age} required={false} onChange={(v) => set('age', v === null ? null : Math.round(v))} />
+          <SettingNumber label={t('Height', 'Lengte')} unit="cm" value={p.heightCm} range={limits.heightCm} required={false} onChange={(v) => set('heightCm', v)} />
+          <SettingNumber label={t('Weight', 'Gewicht')} unit="kg" value={p.weightKg} range={limits.weightKg} digits={1} required={false} onChange={(v) => set('weightKg', v)} />
         </div>
-        <p className="faint small" style={{ margin: 0 }}>
-          {t(
+        <Help
+          hint={t(
             'Your weight follows your latest weigh-in (Progress); changing it here also logs today’s weight.',
             'Je gewicht volgt je laatste weging (Voortgang); als je het hier aanpast, wordt het ook als weging van vandaag opgeslagen.',
           )}
-        </p>
+          more={
+            <>
+              <p>
+                {t(
+                  'The app uses the Mifflin-St Jeor formula: 10 × kg + 6.25 × cm − 5 × age, + 5 for a man or − 161 for a woman. A man of 80 kg, 180 cm and 40 years has a BMR of 1730 kcal.',
+                  'De app gebruikt de formule van Mifflin-St Jeor: 10 × kg + 6,25 × cm − 5 × leeftijd, + 5 voor een man of − 161 voor een vrouw. Een man van 80 kg, 180 cm en 40 jaar heeft een BMR van 1730 kcal.',
+                )}
+              </p>
+              <p>
+                {t(
+                  'Each day uses the weight of that day (your latest weigh-in up to then), so your target follows as you lose or gain.',
+                  'Elke dag gebruikt het gewicht van die dag (je laatste weging tot dan), dus je doel beweegt mee als je afvalt of aankomt.',
+                )}
+              </p>
+            </>
+          }
+        />
         {!isNew && (
           <button type="button" className="link-btn small" style={{ justifySelf: 'start' }} onClick={() => setImporting(true)}>
             {t('Import weigh-ins (FatSecret, CSV)…', 'Wegingen importeren (FatSecret, CSV)…')}
@@ -432,7 +506,114 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
         )}
       </section>
 
-      {/* Your target: the goal, what you do besides training, and how the week is spread. */}
+      {/* What you burn: activity outside training, and training. Together they make your maintenance. */}
+      <section className="section stack" aria-label={t('What you burn', 'Wat je verbruikt')}>
+        <h2>{t('What you burn', 'Wat je verbruikt')}</h2>
+        <p className="faint small" style={{ margin: 0 }}>
+          {t(
+            'Your maintenance is your resting energy times your activity outside training. Training is added only on training days, so it is never counted twice.',
+            'Je onderhoud is je ruststofwisseling keer je activiteit buiten training. Training komt er alleen op trainingsdagen bij, dus het telt nooit dubbel.',
+          )}
+        </p>
+        <SettingNumber
+          label={t('Activity outside training', 'Activiteit buiten training')}
+          unit={t('factor', 'factor')}
+          unitInRange={false}
+          value={p.neat}
+          range={limits.neat}
+          digits={2}
+          onChange={(v) => set('neat', v ?? NaN)}
+          effect={
+            whatIf?.target &&
+            t(
+              `Maintenance without training: ${whatIf.target.bmr} × ${num(p.neat, 2)} ≈ ${whatIf.target.base} kcal${whatIf.target.baseSource === 'adaptive' ? ' (now from your own data, see below)' : ''}.`,
+              `Onderhoud zonder training: ${whatIf.target.bmr} × ${num(p.neat, 2)} ≈ ${whatIf.target.base} kcal${whatIf.target.baseSource === 'adaptive' ? ' (nu uit je eigen gegevens, zie hieronder)' : ''}.`,
+            )
+          }
+          hint={t('How much you move on a normal day, without training. Use the guide below.', 'Hoeveel je op een gewone dag beweegt, zonder training. Gebruik de wijzer hieronder.')}
+          more={
+            <>
+              <p>
+                {t(
+                  'In doubt, pick the lower value: most people overestimate how much they move. You can fine-tune between the steps, such as 1.3.',
+                  'Twijfel je, kies dan de lagere waarde: de meeste mensen schatten hoeveel ze bewegen te hoog in. Je kunt tussen de stappen fijnafstemmen, zoals 1,3.',
+                )}
+              </p>
+              <p>
+                {t(
+                  'Once there are enough weeks of logged days and weigh-ins, the app estimates your maintenance from your own data (how your weight moved on what you ate), and that estimate counts more and more instead of this factor.',
+                  'Zodra er genoeg weken met gelogde dagen en wegingen zijn, schat de app je onderhoud uit je eigen gegevens (hoe je gewicht veranderde bij wat je at), en telt die schatting steeds zwaarder mee in plaats van deze factor.',
+                )}
+              </p>
+            </>
+          }
+        />
+        <ul className="guide" aria-label={t('Guide for activity outside training', 'Wijzer voor activiteit buiten training')}>
+          {NEAT_GUIDE().map((g, i, all) => (
+            <li key={g.value} className={p.neat >= g.value && (i === all.length - 1 || p.neat < all[i + 1].value) ? 'on' : ''}>
+              <span className="key">{num(g.value, 2)}</span>
+              <span>
+                <strong>{g.label}</strong> · {g.sub}
+              </span>
+            </li>
+          ))}
+        </ul>
+
+        <h3>{t('Training', 'Training')}</h3>
+        <div className="grid-2">
+          <SettingNumber
+            label={t('Usual training length', 'Gebruikelijke trainingsduur')}
+            unit="min"
+            value={p.trainingMinutes}
+            range={limits.trainingMinutes}
+            onChange={(v) => set('trainingMinutes', v === null ? NaN : Math.round(v))}
+            hint={t('Counts when you mark a day as a training day before you train.', 'Telt als je een dag als trainingsdag markeert voordat je traint.')}
+          />
+          <SettingNumber
+            label={t('Intensity', 'Intensiteit')}
+            unit="MET"
+            value={p.metStrength}
+            range={limits.metStrength}
+            digits={1}
+            onChange={(v) => set('metStrength', v ?? NaN)}
+            hint={t('Strength training is about 5; circuit training 6–8.', 'Krachttraining is ongeveer 5; circuittraining 6–8.')}
+          />
+        </div>
+        <SettingNumber
+          label={t('Count training energy', 'Trainingsenergie meetellen')}
+          unit="%"
+          value={p.workoutEnergyShare}
+          range={limits.workoutEnergyShare}
+          onChange={(v) => set('workoutEnergyShare', v === null ? NaN : Math.round(v))}
+          effect={t(
+            `A 45-minute workout at MET 5 for someone of 80 kg burns (5 − 1) × 80 × 0.75 = 240 kcal; ${p.workoutEnergyShare} % of it is ${Math.round(2.4 * p.workoutEnergyShare)} kcal extra on that day.`,
+            `Een training van 45 minuten op MET 5 voor iemand van 80 kg verbruikt (5 − 1) × 80 × 0,75 = 240 kcal; ${p.workoutEnergyShare} % daarvan is ${Math.round(2.4 * p.workoutEnergyShare)} kcal extra op die dag.`,
+          )}
+          hint={t(
+            'How much of what a workout burns you get to eat back on that day.',
+            'Hoeveel van wat een training verbruikt je op die dag terug mag eten.',
+          )}
+          more={
+            <>
+              <p>
+                {t(
+                  'A workout counts as (MET − 1) × your weight × hours, up to 2 hours. The “− 1” is the resting energy you would have burned anyway, so nothing is counted twice.',
+                  'Een training telt als (MET − 1) × je gewicht × uren, tot 2 uur. De “− 1” is de ruststofwisseling die je toch al verbrandde, dus niets telt dubbel.',
+                )}
+              </p>
+              <p>
+                {t(
+                  'Below 100 % gives a margin if you think your workouts burn less than the estimate; 0 % keeps training days the same as rest days.',
+                  'Onder de 100 % geeft marge als je denkt dat je trainingen minder verbruiken dan de schatting; 0 % houdt trainingsdagen gelijk aan rustdagen.',
+                )}
+              </p>
+            </>
+          }
+        />
+        <StrengthStatus />
+      </section>
+
+      {/* Your goal: the phase, its pace, or your own target, and how far below the BMR it may go. */}
       <section className="section stack" aria-label={t('Goal', 'Doel')}>
         <h2>{t('Goal', 'Doel')}</h2>
         <div className="seg">
@@ -442,31 +623,46 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
             </button>
           ))}
         </div>
+        <p className="faint small" style={{ margin: 0 }}>
+          {
+            {
+              cut: t('Your target is your maintenance minus what your pace takes off.', 'Je doel is je onderhoud min wat je tempo eraf haalt.'),
+              maintain: t('Your target is your maintenance: nothing is added or taken off.', 'Je doel is je onderhoud: er gaat niets af of bij.'),
+              bulk: t('Your target is your maintenance plus what your pace adds.', 'Je doel is je onderhoud plus wat je tempo erbij doet.'),
+            }[p.phase]
+          }
+        </p>
         {p.phase !== 'maintain' && (
-          <div className="field">
-            <span>{t('Pace (% of body weight per week)', 'Tempo (% van je gewicht per week)')}</span>
-            <div className="chips">
-              {RATES[p.phase].map((r) => (
-                <button key={r} type="button" aria-pressed={p.ratePctPerWeek === r} onClick={() => set('ratePctPerWeek', r)}>
-                  {num(r, 2)} %{perWeekKg(r)}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        <div className="field">
-          <span>{t('Protein', 'Eiwit')}</span>
-          <div className="seg">
-            <button type="button" aria-pressed={p.proteinGPerKg === null} onClick={() => set('proteinGPerKg', null)}>
-              {t('Automatic', 'Automatisch')} ({num(p.phase === 'cut' ? 2 : 1.8, 1)} g/kg)
-            </button>
-            <button type="button" aria-pressed={p.proteinGPerKg !== null} onClick={() => set('proteinGPerKg', p.proteinGPerKg ?? (p.phase === 'cut' ? 2 : 1.8))}>
-              {t('My own', 'Zelf instellen')}
-            </button>
-          </div>
-        </div>
-        {p.proteinGPerKg !== null && (
-          <NumberField label={t('Protein per kg body weight', 'Eiwit per kg lichaamsgewicht')} suffix="g" value={p.proteinGPerKg} onChange={(v) => set('proteinGPerKg', v ?? 1.8)} />
+          <SettingNumber
+            label={t('Pace', 'Tempo')}
+            unit={t('% of body weight per week', '% van je gewicht per week')}
+            unitInRange={false}
+            value={p.ratePctPerWeek}
+            range={{ min: limits.ratePctPerWeek.min, max: limits.ratePctPerWeekByPhase[p.phase] }}
+            digits={2}
+            onChange={(v) => set('ratePctPerWeek', v ?? NaN)}
+            effect={
+              p.weightKg
+                ? t(
+                    `That is ${kg((p.ratePctPerWeek / 100) * p.weightKg)} kg a week${whatIf?.target ? `, ${Math.abs(whatIf.target.phaseAdjust)} kcal a day ${p.phase === 'cut' ? 'less' : 'more'}` : ''}.`,
+                    `Dat is ${kg((p.ratePctPerWeek / 100) * p.weightKg)} kg per week${whatIf?.target ? `, ${Math.abs(whatIf.target.phaseAdjust)} kcal per dag ${p.phase === 'cut' ? 'minder' : 'meer'}` : ''}.`,
+                  )
+                : null
+            }
+            hint={
+              p.phase === 'cut'
+                ? t('0.5 % is a steady pace that keeps your strength; 0.75–1 % is fast.', '0,5 % is een rustig tempo waarbij je je kracht houdt; 0,75–1 % is snel.')
+                : t('0.25 % keeps the fat you gain low; 0.5 % is fast.', '0,25 % houdt de vetaanwas laag; 0,5 % is snel.')
+            }
+            more={
+              <p>
+                {t(
+                  `1 kg of body weight is about 7700 kcal, so the change a day is pace × weight × 7700 / 7. The pace goes up to ${num(limits.ratePctPerWeekByPhase.cut, 2)} % a week when losing and ${num(limits.ratePctPerWeekByPhase.bulk, 2)} % when building. A faster pace can bring your target below your resting energy; how far that may go is set below.`,
+                  `1 kg lichaamsgewicht is ongeveer 7700 kcal, dus de verandering per dag is tempo × gewicht × 7700 / 7. Het tempo gaat tot ${num(limits.ratePctPerWeekByPhase.cut, 2)} % per week bij afvallen en ${num(limits.ratePctPerWeekByPhase.bulk, 2)} % bij aankomen. Een hoger tempo kan je doel onder je ruststofwisseling brengen; hoe ver dat mag, stel je hieronder in.`,
+                )}
+              </p>
+            }
+          />
         )}
         <div className="field">
           <span>{t('Calorie target', 'Caloriedoel')}</span>
@@ -474,74 +670,111 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
             <button type="button" aria-pressed={p.kcalOverride === null} onClick={() => set('kcalOverride', null)}>
               {t('Worked out', 'Berekend')}
             </button>
-            <button type="button" aria-pressed={p.kcalOverride !== null} onClick={() => set('kcalOverride', p.kcalOverride ?? 2000)}>
+            <button type="button" aria-pressed={p.kcalOverride !== null} onClick={() => set('kcalOverride', p.kcalOverride ?? whatIf?.target?.restKcal ?? 2000)}>
               {t('My own', 'Zelf instellen')}
             </button>
           </div>
+          <Help
+            hint={t(
+              'Worked out: maintenance plus your pace. My own: a fixed number for a rest day, for example from a dietitian.',
+              'Berekend: onderhoud plus je tempo. Zelf instellen: een vast getal voor een rustdag, bijvoorbeeld van een diëtist.',
+            )}
+          />
         </div>
         {p.kcalOverride !== null && (
-          <>
-            <NumberField
-              label={t('My target on a rest day', 'Mijn doel op een rustdag')}
-              suffix="kcal"
-              digits={0}
-              value={p.kcalOverride}
-              onChange={(v) => set('kcalOverride', v === null ? 2000 : Math.round(v))}
-            />
-            <p className="faint small" style={{ margin: 0 }}>
-              {t(
-                'Replaces maintenance plus your pace. Training days, higher days and the weekly average still apply, and the macros follow it. Below your resting energy is allowed, with a note on Today.',
-                'Vervangt onderhoud plus je tempo. Trainingsdagen, hogere dagen en het weekgemiddelde blijven gelden, en de macro’s volgen het. Onder je ruststofwisseling mag, met een melding op Vandaag.',
-              )}
-            </p>
-          </>
+          <SettingNumber
+            label={t('My target on a rest day', 'Mijn doel op een rustdag')}
+            unit="kcal"
+            value={p.kcalOverride}
+            range={limits.kcalOverride}
+            onChange={(v) => set('kcalOverride', v === null ? NaN : Math.round(v))}
+            hint={t(
+              'Replaces maintenance plus your pace. Training days, higher days and making up for other days still apply, and the macros follow it.',
+              'Vervangt onderhoud plus je tempo. Trainingsdagen, hogere dagen en verrekenen met andere dagen blijven gelden, en de macro’s volgen het.',
+            )}
+          />
         )}
+        <SettingNumber
+          label={t('At most below your resting energy (BMR)', 'Maximaal onder je ruststofwisseling (BMR)')}
+          unit="kcal"
+          value={p.maxBelowBmrKcal}
+          range={limits.maxBelowBmrKcal}
+          onChange={(v) => set('maxBelowBmrKcal', v === null ? NaN : Math.round(v))}
+          effect={
+            whatIf?.target &&
+            (p.maxBelowBmrKcal === 0
+              ? t(
+                  `Your resting energy is ${whatIf.target.bmr} kcal; your target doesn’t go below it.`,
+                  `Je ruststofwisseling is ${whatIf.target.bmr} kcal; je doel gaat daar niet onder.`,
+                )
+              : t(
+                  `Your resting energy is ${whatIf.target.bmr} kcal, so your target goes no lower than ${whatIf.target.bmr - p.maxBelowBmrKcal} kcal (before training).`,
+                  `Je ruststofwisseling is ${whatIf.target.bmr} kcal, dus je doel gaat niet lager dan ${whatIf.target.bmr - p.maxBelowBmrKcal} kcal (vóór training).`,
+                ))
+          }
+          hint={t(
+            '0 means never below it. Your pace, lower days and making up for other days stop at this floor; training comes on top.',
+            '0 betekent nooit eronder. Je tempo, lagere dagen en verrekenen met andere dagen stoppen bij deze grens; training komt erbovenop.',
+          )}
+          more={
+            <>
+              <p>
+                {t(
+                  'Below your resting energy is fine for losing fat for a while, as your daily activity burns more than that. Going far below it for long is hard on your energy, your sleep and your training; then a slower pace gets you there too.',
+                  'Onder je ruststofwisseling is prima om een tijd af te vallen, want je dagelijkse activiteit verbruikt meer dan dat. Lang ver eronder zitten is zwaar voor je energie, je slaap en je training; dan brengt een rustiger tempo je er ook.',
+                )}
+              </p>
+              <p>
+                {t(
+                  'When the floor holds back part of what you made up for, Today says so. An own target below the floor is followed as you set it.',
+                  'Als de grens een deel van wat je verrekent tegenhoudt, zegt Vandaag dat. Een eigen doel onder de grens wordt gevolgd zoals je het instelt.',
+                )}
+              </p>
+            </>
+          }
+        />
+      </section>
+
+      {/* Over the week: higher days, and making up for eating more or less. */}
+      <section className="section stack" aria-label={t('Over the week', 'Over de week')}>
+        <h2>{t('Over the week', 'Over de week')}</h2>
+        <h3>{t('Higher days', 'Hogere dagen')}</h3>
         <div className="field">
-          <span id="below-bmr">{t('At most below your resting energy (BMR)', 'Maximaal onder je ruststofwisseling (BMR)')}</span>
-          <div className="chips wrap" role="group" aria-labelledby="below-bmr">
-            {BELOW_BMR_KCAL.map((k) => (
-              <button key={k} type="button" aria-pressed={p.maxBelowBmrKcal === k} onClick={() => set('maxBelowBmrKcal', k)}>
-                {k === 0 ? t('Never below', 'Nooit onder') : `${k} kcal`}
+          <span>{t('Days that get more', 'Dagen die meer krijgen')}</span>
+          <div className="chips wrap">
+            {WEEKDAYS().map((label, i) => (
+              <button key={i} type="button" aria-pressed={p.shiftDays.includes(i + 1)} disabled={!p.shiftDays.includes(i + 1) && p.shiftDays.length >= 6} onClick={() => toggleShiftDay(i + 1)}>
+                {label}
               </button>
             ))}
           </div>
-          <p className="faint small" style={{ margin: 0 }}>
-            {p.maxBelowBmrKcal === 0
-              ? t(
-                  'Your pace, lower days and making up for other days never take the target below your resting energy.',
-                  'Je tempo, lagere dagen en verrekenen met andere dagen brengen je doel nooit onder je ruststofwisseling.',
-                )
-              : t(
-                  `Your pace, lower days and making up for other days may take the target at most ${p.maxBelowBmrKcal} kcal below your resting energy; training comes on top. Going far below it for long is hard on your energy and your training.`,
-                  `Je tempo, lagere dagen en verrekenen met andere dagen mogen je doel hoogstens ${p.maxBelowBmrKcal} kcal onder je ruststofwisseling brengen; training komt erbovenop. Lang ver eronder zitten is zwaar voor je energie en je training.`,
-                )}
-          </p>
+          <Help
+            hint={t(
+              'Eat more on the days you pick, such as the weekend. The other days get a bit less, so your week adds up to the same and your pace doesn’t change.',
+              'Eet meer op de dagen die je kiest, zoals het weekend. De andere dagen krijgen iets minder, zodat je week hetzelfde uitkomt en je tempo niet verandert.',
+            )}
+          />
         </div>
-      </section>
+        {p.shiftDays.length > 0 && (
+          <SettingNumber
+            label={t('Extra on those days', 'Extra op die dagen')}
+            unit="kcal"
+            value={p.shiftKcal}
+            range={limits.shiftKcal}
+            onChange={(v) => set('shiftKcal', v === null ? NaN : Math.round(v))}
+            effect={
+              p.shiftKcal > 0 &&
+              t(
+                `${p.shiftDays.length} day${p.shiftDays.length === 1 ? '' : 's'} +${p.shiftKcal} kcal; the other ${7 - p.shiftDays.length} days get ${Math.round((p.shiftKcal * p.shiftDays.length) / (7 - p.shiftDays.length))} kcal less each.`,
+                `${p.shiftDays.length} dag${p.shiftDays.length === 1 ? '' : 'en'} +${p.shiftKcal} kcal; de andere ${7 - p.shiftDays.length} dagen krijgen elk ${Math.round((p.shiftKcal * p.shiftDays.length) / (7 - p.shiftDays.length))} kcal minder.`,
+              )
+            }
+          />
+        )}
 
-      <section className="section stack" aria-label={t('Activity outside training', 'Activiteit buiten training')}>
-        <h2>{t('Activity outside training', 'Activiteit buiten training')}</h2>
-        <div className="list" role="radiogroup" aria-label={t('Activity outside training', 'Activiteit buiten training')}>
-          {NEAT().map((o) => (
-            <button key={o.value} className="list-row" role="radio" aria-checked={p.neat === o.value} onClick={() => set('neat', o.value)}>
-              <div className="grow">
-                <div className="title">{o.label}</div>
-                <div className="sub">{o.sub}</div>
-              </div>
-              <span className={`radio${p.neat === o.value ? ' on' : ''}`} aria-hidden="true" />
-            </button>
-          ))}
-        </div>
-        <p className="faint small" style={{ margin: 0 }}>
-          {t('Training is not part of this; it is added on training days.', 'Training hoort hier niet bij; die komt erbij op trainingsdagen.')}
-        </p>
-      </section>
-
-      <section className="section stack" aria-label={t('Over the week', 'Over de week')}>
-        <h2>{t('Over the week', 'Over de week')}</h2>
+        <h3>{t('Make up for eating more or less', 'Meer of minder eten verrekenen')}</h3>
         <div className="field">
-          <span id="carry-mode">{t('Make up for eating more or less', 'Meer of minder eten verrekenen')}</span>
-          <div className="list" role="radiogroup" aria-labelledby="carry-mode">
+          <div className="list" role="radiogroup" aria-label={t('Make up for eating more or less', 'Meer of minder eten verrekenen')}>
             {CARRY_MODES().map((o) => (
               <button key={o.value} type="button" className="list-row" role="radio" aria-checked={p.carryMode === o.value} onClick={() => set('carryMode', o.value)}>
                 <div className="grow">
@@ -552,87 +785,156 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
               </button>
             ))}
           </div>
+          <Help
+            hint={t(
+              'Only days you ticked as complete in the diary count. Today shows what came along and why.',
+              'Alleen dagen die je in het dagboek als compleet hebt aangevinkt, tellen mee. Vandaag laat zien wat er meekwam en waarom.',
+            )}
+            more={
+              <>
+                <p>
+                  {t(
+                    'Next day: what you ate over or under a day’s target moves the day after. It chains: the day after is measured against the target it was shown, so it evens out.',
+                    'Volgende dag: wat je boven of onder het doel van een dag at, verschuift de dag erna. Het gaat door: de dag erna wordt gemeten tegen het doel dat hij kreeg, zodat het uitmiddelt.',
+                  )}
+                </p>
+                <p>
+                  {t(
+                    'Weekly average: what you ate over or under so far this week is spread over the days left, so the week averages out to your target. Every Monday starts fresh, so Sunday is not made up for.',
+                    'Weekgemiddelde: wat je deze week tot nu toe boven of onder je doelen at, wordt verdeeld over de resterende dagen, zodat de week uitkomt op je doel. Elke maandag begint opnieuw, dus zondag wordt niet verrekend.',
+                  )}
+                </p>
+              </>
+            }
+          />
         </div>
         {p.carryMode !== 'off' && (
-          <div className="field">
-            <span id="carry-max">{p.carryMode === 'day' ? t('At most to the next day', 'Hoogstens naar de volgende dag') : t('At most a day', 'Hoogstens per dag')}</span>
-            <div className="chips wrap" role="group" aria-labelledby="carry-max">
-              {CARRY_KCAL.map((k) => (
-                <button key={k} type="button" aria-pressed={p.carryMaxKcal === k} onClick={() => set('carryMaxKcal', k)}>
-                  {k} kcal
-                </button>
-              ))}
-            </div>
-            <p className="faint small" style={{ margin: 0 }}>
-              {p.carryMode === 'day'
+          <SettingNumber
+            label={p.carryMode === 'day' ? t('At most to the next day', 'Hoogstens naar de volgende dag') : t('At most a day', 'Hoogstens per dag')}
+            unit="kcal"
+            value={p.carryMaxKcal}
+            range={limits.carryMaxKcal}
+            onChange={(v) => set('carryMaxKcal', v === null ? NaN : Math.round(v))}
+            effect={
+              p.carryMode === 'day'
                 ? t(
-                    `Target 1800 and you eat 2400: the next day gets ${Math.min(600, p.carryMaxKcal)} kcal less (${1800 - Math.min(600, p.carryMaxKcal)} kcal); eat less, and it gets more. What goes past ${p.carryMaxKcal} kcal is let go. Only days you logged completely count. Today shows when it applies.`,
-                    `Doel 1800 en je eet 2400: de volgende dag krijg je ${Math.min(600, p.carryMaxKcal)} kcal minder (${1800 - Math.min(600, p.carryMaxKcal)} kcal); eet je minder, dan krijg je meer. Wat boven ${p.carryMaxKcal} kcal uitkomt, laten we gaan. Alleen volledig gelogde dagen tellen. Vandaag laat zien wanneer het meetelt.`,
+                    `Target 1800 and you eat 2400: the next day gets ${Math.min(600, p.carryMaxKcal)} kcal less (${1800 - Math.min(600, p.carryMaxKcal)} kcal); eat less, and it gets more. What goes past ${p.carryMaxKcal} kcal is let go.`,
+                    `Doel 1800 en je eet 2400: de volgende dag krijg je ${Math.min(600, p.carryMaxKcal)} kcal minder (${1800 - Math.min(600, p.carryMaxKcal)} kcal); eet je minder, dan krijg je meer. Wat boven ${p.carryMaxKcal} kcal uitkomt, laten we gaan.`,
                   )
                 : t(
-                    `Eat 600 kcal more on Monday, and the six days after get 100 kcal less each; eat less, and they get more. Only days you logged completely count, at most ${p.carryMaxKcal} kcal a day either way. Every Monday starts fresh, so what you eat on Sunday is not made up for. Today shows when it applies.`,
-                    `Eet je maandag 600 kcal meer, dan krijgen de zes dagen erna elk 100 kcal minder; eet je minder, dan krijgen ze meer. Alleen volledig gelogde dagen tellen, maximaal ${p.carryMaxKcal} kcal per dag omhoog of omlaag. Elke maandag begint opnieuw, dus wat je op zondag meer of minder eet, wordt niet verrekend. Vandaag laat zien wanneer het meetelt.`,
-                  )}
-            </p>
-          </div>
+                    `Eat 600 kcal more on Monday, and the six days after get ${Math.min(100, p.carryMaxKcal)} kcal less each; at most ${p.carryMaxKcal} kcal a day either way.`,
+                    `Eet je maandag 600 kcal meer, dan krijgen de zes dagen erna elk ${Math.min(100, p.carryMaxKcal)} kcal minder; maximaal ${p.carryMaxKcal} kcal per dag omhoog of omlaag.`,
+                  )
+            }
+            hint={t(
+              'The most one day’s target moves, up or down. A low limit keeps days steady; a high one makes up faster.',
+              'Hoeveel het doel van één dag hoogstens omhoog of omlaag gaat. Een lage grens houdt dagen rustig; een hoge verrekent sneller.',
+            )}
+          />
         )}
-        <div className="field">
-          <span>{t('Higher days', 'Hogere dagen')}</span>
-          <div className="chips wrap">
-            {WEEKDAYS().map((label, i) => (
-              <button key={i} type="button" aria-pressed={p.shiftDays.includes(i + 1)} disabled={!p.shiftDays.includes(i + 1) && p.shiftDays.length >= 6} onClick={() => toggleShiftDay(i + 1)}>
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        {p.shiftDays.length > 0 && (
-          <div className="field">
-            <span>{t('Extra on those days', 'Extra op die dagen')}</span>
-            <div className="chips wrap">
-              {SHIFT_KCAL.map((k) => (
-                <button key={k} type="button" aria-pressed={p.shiftKcal === k} onClick={() => set('shiftKcal', k)}>
-                  +{k} kcal
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        <p className="faint small" style={{ margin: 0 }}>
-          {t(
-            'Eat more on the days you pick, such as the weekend. The other days get a bit less, so your week adds up to the same and your pace doesn’t change. “How your target is built” shows the numbers.',
-            'Eet meer op de dagen die je kiest, zoals het weekend. De andere dagen krijgen iets minder, zodat je week hetzelfde uitkomt en je tempo niet verandert. “Hoe je doel is opgebouwd” toont de getallen.',
-          )}
-        </p>
       </section>
 
-      <section className="section stack" aria-label={t('Training', 'Training')}>
-        <h2>{t('Training', 'Training')}</h2>
-        <div className="grid-2">
-          <NumberField label={t('Usual training length', 'Gebruikelijke trainingsduur')} suffix="min" value={p.trainingMinutes} digits={0} onChange={(v) => set('trainingMinutes', Math.round(v ?? 60))} />
-          <NumberField label={t('Intensity (MET)', 'Intensiteit (MET)')} value={p.metStrength} onChange={(v) => set('metStrength', v ?? 5)} />
-        </div>
+      {/* What the settings above give today, worked out by the server's target engine before you save. */}
+      <section className="section panel what-if" aria-label={t('Your target with these settings', 'Je doel met deze instellingen')} aria-live="polite">
+        <h3 style={{ margin: 0 }}>{t('Your target today with these settings', 'Je doel vandaag met deze instellingen')}</h3>
+        {whatIf?.target ? (
+          <>
+            <div className="big">{whatIf.target.kcal} kcal</div>
+            <dl>
+              <dt>{t('Resting energy (BMR)', 'Ruststofwisseling (BMR)')}</dt>
+              <dd>{whatIf.target.bmr} kcal</dd>
+              <dt>{whatIf.target.baseSource === 'adaptive' ? t('Maintenance (from your data)', 'Onderhoud (uit je gegevens)') : t('Maintenance without training', 'Onderhoud zonder training')}</dt>
+              <dd>{whatIf.target.base} kcal</dd>
+              {whatIf.target.phaseAdjust !== 0 && (
+                <>
+                  <dt>{t('Pace', 'Tempo')}</dt>
+                  <dd>{signed(whatIf.target.phaseAdjust)} kcal</dd>
+                </>
+              )}
+              <dt>{t('Rest-day target', 'Doel op een rustdag')}</dt>
+              <dd>{whatIf.target.restKcal} kcal</dd>
+              {whatIf.target.workoutKcal > 0 && (
+                <>
+                  <dt>{t('Training today', 'Training vandaag')}</dt>
+                  <dd>{signed(whatIf.target.workoutKcal)} kcal</dd>
+                </>
+              )}
+              <dt>{t('Protein · carbs · fat', 'Eiwit · koolhydraten · vet')}</dt>
+              <dd>
+                {whatIf.target.proteinG} · {whatIf.target.carbsG} · {whatIf.target.fatG} g
+              </dd>
+            </dl>
+            <details className="why small">
+              <summary>{t('How it is built, step by step', 'Hoe het is opgebouwd, stap voor stap')}</summary>
+              <ol className="setting-more" style={{ paddingLeft: 18 }}>
+                {whatIf.target.steps.map((s) => (
+                  <li key={s.id}>{s.text}</li>
+                ))}
+              </ol>
+            </details>
+            <p className="faint small" style={{ margin: 0 }}>
+              {dirty
+                ? t('Not saved yet: save to use these settings.', 'Nog niet opgeslagen: sla op om deze instellingen te gebruiken.')
+                : t('Includes what came along from earlier days and today’s training, if any.', 'Inclusief wat er van eerdere dagen meekwam en de training van vandaag, als die er is.')}
+            </p>
+          </>
+        ) : (
+          <p className="faint small" style={{ margin: 0 }}>
+            {invalid.length
+              ? t('Fix the settings marked in red to see your target.', 'Verbeter de rood gemarkeerde instellingen om je doel te zien.')
+              : t('Fill in sex, age, height and weight to see your target.', 'Vul geslacht, leeftijd, lengte en gewicht in om je doel te zien.')}
+          </p>
+        )}
+      </section>
+
+      {/* Macros: protein from your weight, fat a floor, carbs the rest; extra on training days. */}
+      <section className="section stack" aria-label={t('Macros', 'Macro’s')}>
+        <h2>{t('Macros', 'Macro’s')}</h2>
+        <p className="faint small" style={{ margin: 0 }}>
+          {t(
+            'Protein comes from your body weight, fat is at least 25 % of your calories, and carbohydrates get the rest.',
+            'Eiwit volgt uit je lichaamsgewicht, vet is minstens 25 % van je calorieën, en koolhydraten krijgen de rest.',
+          )}
+        </p>
         <div className="field">
-          <span>{t('Count training energy', 'Trainingsenergie meetellen')}</span>
+          <span>{t('Protein', 'Eiwit')}</span>
           <div className="seg">
-            {[0, 50, 100].map((share) => (
-              <button key={share} type="button" aria-pressed={p.workoutEnergyShare === share} onClick={() => set('workoutEnergyShare', share)}>
-                {share} %
-              </button>
-            ))}
+            <button type="button" aria-pressed={p.proteinGPerKg === null} onClick={() => set('proteinGPerKg', null)}>
+              {t('Automatic', 'Automatisch')} ({num(p.phase === 'cut' ? 2 : 1.8, 1)} g/kg)
+            </button>
+            <button type="button" aria-pressed={p.proteinGPerKg !== null} onClick={() => set('proteinGPerKg', p.proteinGPerKg ?? (p.phase === 'cut' ? 2 : 1.8))}>
+              {t('My own', 'Zelf instellen')}
+            </button>
           </div>
+          <Help
+            hint={t(
+              'Automatic is 2.0 g per kg when losing fat (to keep your muscle) and 1.8 g otherwise.',
+              'Automatisch is 2,0 g per kg bij afvallen (om je spieren te houden) en anders 1,8 g.',
+            )}
+          />
         </div>
+        {p.proteinGPerKg !== null && (
+          <SettingNumber
+            label={t('Protein per kg body weight', 'Eiwit per kg lichaamsgewicht')}
+            unit="g"
+            value={p.proteinGPerKg}
+            range={limits.proteinGPerKg}
+            digits={1}
+            onChange={(v) => set('proteinGPerKg', v ?? NaN)}
+            effect={p.weightKg ? t(`At ${kg(p.weightKg)} kg that is ${Math.round(p.proteinGPerKg * p.weightKg)} g a day.`, `Bij ${kg(p.weightKg)} kg is dat ${Math.round(p.proteinGPerKg * p.weightKg)} g per dag.`) : null}
+            hint={t('1.6–2.2 g per kg is the usual range for strength training.', '1,6–2,2 g per kg is gebruikelijk bij krachttraining.')}
+          />
+        )}
         <label className="row" style={{ gap: 12 }}>
           <input type="checkbox" checked={p.carbCycling} onChange={(e) => set('carbCycling', e.target.checked)} />
           <span>{t('Extra energy on training days goes to carbohydrates', 'Extra energie op trainingsdagen gaat naar koolhydraten')}</span>
         </label>
-        <p className="faint small" style={{ margin: 0 }}>
-          {t(
-            'The usual length counts when you mark a day as a training day before you train. Strength training is about MET 5.',
-            'De gebruikelijke duur telt als je een dag als trainingsdag markeert voordat je traint. Krachttraining is ongeveer MET 5.',
+        <Help
+          hint={t(
+            'On: what training adds goes to carbohydrates, the fuel for training. Off: it is shared out over fat and carbohydrates like the rest of the day.',
+            'Aan: wat training toevoegt, gaat naar koolhydraten, de brandstof voor training. Uit: het wordt over vet en koolhydraten verdeeld zoals de rest van de dag.',
           )}
-        </p>
-        <StrengthStatus />
+        />
       </section>
 
       {/* The diary: its meals, a target per meal, reminders and fasting. */}
@@ -684,16 +986,14 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
           <span>{t('Show the fasting timer on Today', 'Toon de vastentimer op Vandaag')}</span>
         </label>
         {p.fasting && (
-          <div className="field">
-            <span>{t('Usual goal', 'Gebruikelijk doel')}</span>
-            <div className="chips wrap">
-              {FAST_GOALS.map((g) => (
-                <button key={g} type="button" aria-pressed={p.fastingGoalHours === g} onClick={() => set('fastingGoalHours', g)}>
-                  {g} {t('h', 'u')}
-                </button>
-              ))}
-            </div>
-          </div>
+          <SettingNumber
+            label={t('Usual goal', 'Gebruikelijk doel')}
+            unit={t('hours', 'uur')}
+            value={p.fastingGoalHours}
+            range={limits.fastingGoalHours}
+            onChange={(v) => set('fastingGoalHours', v === null ? NaN : Math.round(v))}
+            hint={t('What a new fast starts with; you can change it per fast. 16 hours is the usual 16:8.', 'Waarmee een nieuwe vast begint; je kunt het per vast aanpassen. 16 uur is het gebruikelijke 16:8.')}
+          />
         )}
         <p className="faint small" style={{ margin: 0 }}>
           {t('For intermittent fasting, such as 16:8. It only keeps time; your targets stay the same.', 'Voor intermittent fasting, zoals 16:8. Het houdt alleen de tijd bij; je doelen blijven hetzelfde.')}

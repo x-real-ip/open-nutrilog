@@ -27,9 +27,12 @@ for (const lang of ['en', 'nl'] as const) {
     await page.getByLabel(T('Age', 'Leeftijd'), { exact: true }).fill('40');
     await page.getByLabel(T('Height (cm)', 'Lengte (cm)')).fill('180');
     await page.getByLabel(T('Weight (kg)', 'Gewicht (kg)')).fill('80');
-    await page.getByRole('radio', { name: new RegExp(T('Some walking', 'Wat lopen')) }).click();
+    await page.getByLabel(T('Activity outside training (factor)', 'Activiteit buiten training (factor)')).fill(T('1.4', '1,4'));
     await page.getByRole('button', { name: T('Lose fat', 'Afvallen') }).click();
-    await page.getByRole('button', { name: T('0.5 % · 0.4 kg', '0,5 % · 0,4 kg') }).click();
+    await page.getByLabel(T('Pace (% of body weight per week)', 'Tempo (% van je gewicht per week)')).fill(T('0.5', '0,5'));
+    await expect(page.getByText(T('That is 0.4 kg a week', 'Dat is 0,4 kg per week'), { exact: false })).toBeVisible();
+    // Before saving, the engine already shows what these settings give today.
+    await expect(page.getByRole('region', { name: T('Your target with these settings', 'Je doel met deze instellingen') })).toContainText('1982 kcal');
     await page.getByLabel(T('Usual training length (min)', 'Gebruikelijke trainingsduur (min)')).fill('45');
     await page.getByRole('button', { name: T('Save', 'Opslaan'), exact: true }).click();
     await expect(page.getByRole('link', { name: T('How your target is built', 'Hoe je doel is opgebouwd') })).toBeVisible();

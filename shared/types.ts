@@ -10,6 +10,32 @@ export type AuthMode = 'none' | 'password' | 'proxy' | 'oidc';
 export type Sex = 'male' | 'female';
 export type Phase = 'cut' | 'maintain' | 'bulk';
 
+/** The range of a number in the profile. */
+export interface Range {
+  min: number;
+  max: number;
+}
+
+/** The range of every number in the profile, as the server checks it (GET /api/profile sends it). */
+export interface ProfileLimits {
+  age: Range;
+  heightCm: Range;
+  weightKg: Range;
+  neat: Range;
+  ratePctPerWeek: Range;
+  /** The fastest pace per phase; the engine caps at it. */
+  ratePctPerWeekByPhase: Record<'cut' | 'maintain' | 'bulk', number>;
+  proteinGPerKg: Range;
+  metStrength: Range;
+  trainingMinutes: Range;
+  workoutEnergyShare: Range;
+  kcalOverride: Range;
+  maxBelowBmrKcal: Range;
+  carryMaxKcal: Range;
+  fastingGoalHours: Range;
+  shiftKcal: Range;
+}
+
 export interface Profile {
   name: string;
   language: Language;
@@ -34,6 +60,7 @@ export interface Profile {
   /** Expected length of a training, used when you mark a day as a training day before the workout. */
   trainingMinutes: number;
   /** How much of the workout energy counts: 0, 50 or 100 %. */
+  /** How much of the workout energy counts (0–100 %). */
   workoutEnergyShare: number;
   /** The page the app opens on. */
   startPage: 'diary' | 'today';

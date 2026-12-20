@@ -316,10 +316,107 @@ button.list-row:active {
   gap: 4px;
 }
 
-.field > span {
+.field > span,
+.field > label {
   font-size: 13px;
   color: var(--chalk-2);
   font-weight: 500;
+}
+
+/* A setting on the profile page: its field, range, what your value means and its explanation. */
+.field.setting {
+  gap: 6px;
+}
+
+.setting-effect {
+  margin: 0;
+  color: var(--chalk);
+}
+
+.setting-help {
+  display: grid;
+  gap: 4px;
+}
+
+.setting-help p {
+  margin: 0;
+}
+
+.setting-more {
+  display: grid;
+  gap: 6px;
+  padding: 6px 0 2px;
+  color: var(--chalk-2);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.setting-more p,
+.setting-more ul {
+  margin: 0;
+}
+
+.setting-more ul {
+  padding-left: 18px;
+}
+
+/* A guide next to a number you type, with the row that fits your value marked. */
+.guide {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+.guide li {
+  display: flex;
+  gap: 10px;
+  padding: 4px 8px;
+  border-radius: var(--r-input);
+  color: var(--chalk-2);
+}
+
+.guide li.on {
+  background: var(--deck-2);
+  color: var(--chalk);
+}
+
+.guide .key {
+  min-width: 3.2em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* What the settings above give today, before saving. */
+.what-if {
+  display: grid;
+  gap: 8px;
+}
+
+.what-if .big {
+  font-family: var(--display);
+  font-size: 30px;
+  line-height: 1;
+  color: var(--chalk);
+}
+
+.what-if dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.what-if dt {
+  color: var(--chalk-2);
+}
+
+.what-if dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .input,
@@ -1713,4 +1810,23 @@ body:has(.select-bar) .toast {
 
 .suggest-chip:disabled {
   opacity: 0.6;
+}
+
+/* After the input's own and its focus styles, so a value out of range stays marked while you type. */
+.input.invalid,
+.input.invalid:focus {
+  border-color: var(--plate-red);
+}
+
+.grid-2 > .field.setting,
+.grid-3 > .field.setting {
+  align-content: start;
+}
+
+.setting-help details.why summary::before {
+  content: '▸ ';
+}
+
+.setting-help details.why[open] summary::before {
+  content: '▾ ';
 }
