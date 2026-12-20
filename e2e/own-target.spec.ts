@@ -33,7 +33,7 @@ for (const lang of ['en', 'nl'] as const) {
     await page.locator('.field', { hasText: T('Calorie target', 'Caloriedoel') }).getByRole('button', { name: T('My own', 'Zelf instellen') }).click();
     await page.getByLabel(T('My target on a rest day (kcal)', 'Mijn doel op een rustdag (kcal)')).fill('2100');
     await page.getByRole('radio', { name: T('Next day', 'Volgende dag') }).click();
-    await page.getByRole('group', { name: T('At most to the next day', 'Hoogstens naar de volgende dag') }).getByRole('button', { name: '300 kcal' }).click();
+    await page.getByLabel(T('At most to the next day (kcal)', 'Hoogstens naar de volgende dag (kcal)')).fill('300');
     await expect(page.getByText(T('the next day gets 300 kcal less (1500 kcal)', 'de volgende dag krijg je 300 kcal minder (1500 kcal)'), { exact: false })).toBeVisible();
     // Saved when the server answers (the toast that says so is only shown for a moment).
     await Promise.all([

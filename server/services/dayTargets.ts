@@ -255,9 +255,14 @@ const eatenOf = (intake: Awaited<ReturnType<typeof intakeByDay>>, marks: Map<str
 };
 
 /** The target for one day, with how it was built. Without sex, age, height and weight there is no target yet. */
-export async function targetFor(day: string, changes: Partial<Pick<Profile, 'phase' | 'ratePctPerWeek'>> = {}): Promise<TargetResponse> {
+export async function targetFor(
+  day: string,
+  changes: Partial<Pick<Profile, 'phase' | 'ratePctPerWeek'>> = {},
+  /** A profile to use instead of the saved one: the profile page's unsaved settings, to show what they give. */
+  opts: { profile?: Profile } = {},
+): Promise<TargetResponse> {
   daySchema.parse(day);
-  const saved = await getProfile();
+  const saved = opts.profile ?? (await getProfile());
   // `changes` shows what a different phase would give (the coach's suggestion), without saving anything.
   const p = saved ? { ...saved, ...changes } : null;
   const lang = langOf(p);

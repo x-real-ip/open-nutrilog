@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { deleteBodyWeight, importBodyWeights, listBodyWeights, logBodyWeight } from '../services/bodyWeight.ts';
 import { progress, setMark, targetFor } from '../services/dayTargets.ts';
 import { changeFast, deleteFast, endFast, getFasting, startFast } from '../services/fasting.ts';
-import { daySchema } from '../services/days.ts';
-import { getProfile } from '../services/profile.ts';
+import { daySchema, today } from '../services/days.ts';
+import { getProfile, profileSchema, timeZoneOf } from '../services/profile.ts';
 import { weekReport } from '../services/weekReport.ts';
 import { langOf } from '../i18n.ts';
 
@@ -13,6 +13,13 @@ export async function targetRoutes(app: FastifyInstance) {
   app.get('/api/targets/:day', async (req) => {
     const { day } = z.object({ day: z.string() }).parse(req.params);
     return targetFor(day);
+  });
+
+  // What today's target would be with the profile page's settings, before they are saved. Nothing is stored.
+  app.post('/api/targets/what-if', async (req) => {
+    const profile = profileSchema.parse(req.body);
+    const saved = await getProfile();
+    return targetFor(today(timeZoneOf(saved ?? profile)), {}, { profile });
   });
 
   // "Training today" (also before the workout), "not a training day", and "I logged everything this day".

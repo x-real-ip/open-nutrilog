@@ -23,6 +23,7 @@ import type {
   ProductLists,
   ProductPreference,
   Profile,
+  ProfileLimits,
   ProgressResponse,
   Recipe,
   RecipeInput,
@@ -68,7 +69,9 @@ export const api = {
   login: (password: string) => request<{ ok: true }>('POST', '/api/auth/login', { password }),
   logout: () => request<{ ok: true; redirect: string | null }>('POST', '/api/auth/logout'),
 
-  profile: () => request<{ profile: Profile | null; defaults: Omit<Profile, 'updatedAt'> }>('GET', '/api/profile'),
+  profile: () => request<{ profile: Profile | null; defaults: Omit<Profile, 'updatedAt'>; limits: ProfileLimits }>('GET', '/api/profile'),
+  /** Today's target with unsaved profile settings; nothing is stored. */
+  whatIfTarget: (profile: Omit<Profile, 'updatedAt'>) => request<TargetResponse>('POST', '/api/targets/what-if', profile),
   saveProfile: (p: Omit<Profile, 'updatedAt'>) => request<{ profile: Profile }>('PUT', '/api/profile', p),
 
   search: (q: string) => request<{ products: Product[] }>('GET', `/api/products/search?q=${encodeURIComponent(q)}`),

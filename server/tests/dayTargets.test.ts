@@ -101,6 +101,30 @@ test('how far below the BMR the target may go is a profile setting, 0 by default
   assert.equal(r.profile.maxBelowBmrKcal, 500);
 });
 
+test('the profile sends its limits along; training energy is any whole % from 0 to 100', async () => {
+  const r = (await call('GET', '/api/profile')).body;
+  assert.deepEqual(r.limits.maxBelowBmrKcal, { min: 0, max: 1000 });
+  assert.deepEqual(r.limits.ratePctPerWeekByPhase, { cut: 1, maintain: 0, bulk: 0.5 });
+  assert.equal((await call('PUT', '/api/profile', { ...spec, workoutEnergyShare: 75 })).status, 200);
+  assert.equal((await call('PUT', '/api/profile', { ...spec, workoutEnergyShare: 101 })).status, 400);
+  assert.equal((await call('PUT', '/api/profile', { ...spec, neat: r.limits.neat.max + 0.1 })).status, 400);
+  // 75 % of a 45-minute workout (240 kcal) is 180.
+  await call('PUT', '/api/profile', { ...spec, workoutEnergyShare: 75 });
+  assert.equal((await call('PUT', `/api/days/${today}/mark`, { training: true })).body.target.kcal, 1982 + 180);
+});
+
+test('what-if: today\'s target with unsaved settings, without saving them', async () => {
+  await call('PUT', '/api/profile', spec);
+  const r = (await call('POST', '/api/targets/what-if', { ...spec, ratePctPerWeek: 1, maxBelowBmrKcal: 500 })).body;
+  assert.equal(r.target.kcal, 1542);
+  assert.equal(r.target.bmr, 1730);
+  assert.equal((await call('GET', `/api/targets/${today}`)).body.target.kcal, 1982, 'the saved profile is unchanged');
+  assert.equal((await call('GET', '/api/profile')).body.profile.ratePctPerWeek, 0.5);
+  assert.equal((await call('POST', '/api/targets/what-if', { ...spec, neat: 5 })).status, 400);
+  // Without sex, age, height or weight there is no target yet, just what is missing.
+  assert.deepEqual((await call('POST', '/api/targets/what-if', { ...spec, age: null })).body.missing, ['age']);
+});
+
 test('higher days and meal shares through the API; shares must add up to 100 %', async () => {
   await call('PUT', '/api/profile', { ...spec, shiftDays: [6, 7], shiftKcal: 300, mealShares: [{ mealId: 1, pct: 25 }, { mealId: 2, pct: 35 }, { mealId: 3, pct: 30 }, { mealId: 4, pct: 10 }] });
   const sat = (await call('GET', '/api/targets/2026-11-28')).body;
