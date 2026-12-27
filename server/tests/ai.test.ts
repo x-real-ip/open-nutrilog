@@ -234,3 +234,18 @@ test('usage per feature, and the monthly budget stops the AI', async () => {
   assert.equal(blocked.status, 503);
   assert.match(blocked.body.error, /monthly AI budget/);
 });
+
+test('a key is never sent to another provider', async () => {
+  // Another provider gets neither the key typed here nor the server's: both belong to the first one.
+  await call('PUT', '/api/settings/ai', { apiKey: 'sk-ant-new-1234' });
+  const other = (await call('PUT', '/api/settings/ai', { provider: 'openai', model: 'llama', baseUrl: 'http://localhost:1/v1' })).body;
+  assert.equal(other.keySource, null);
+  assert.equal(other.keyHint, null);
+  const back = (await call('PUT', '/api/settings/ai', { provider: 'anthropic' })).body;
+  assert.equal(back.keySource, 'env', 'the server key is for this provider');
+  // Saving the provider that already applies changes nothing else.
+  await call('PUT', '/api/settings/ai', { model: 'claude-haiku-5-5' });
+  const same = (await call('PUT', '/api/settings/ai', { provider: 'anthropic' })).body;
+  assert.equal(same.model, 'claude-haiku-5-5');
+  await call('PUT', '/api/settings/ai', { model: '' });
+});

@@ -23,10 +23,13 @@ export interface PushMessage {
 /** Sends one push; replaceable in tests. Resolves with the HTTP status of the push service. */
 export type PushSender = (subscription: PushSubscription, payload: string) => Promise<number>;
 
+/** A push service that doesn't answer must not hold up the other devices. */
+const SEND_TIMEOUT_MS = 10_000;
+
 let vapid: Vapid | null = null;
 let sender: PushSender = async (subscription, payload) => {
   // A reminder that arrives hours late is no use: let the push service drop it after an hour.
-  const res = await webpush.sendNotification(subscription, payload, { TTL: 3600, urgency: 'normal' });
+  const res = await webpush.sendNotification(subscription, payload, { TTL: 3600, urgency: 'normal', timeout: SEND_TIMEOUT_MS });
   return res.statusCode;
 };
 

@@ -7,8 +7,9 @@
 // (NEVO-code, ENERCC, PROT, CHO, SUGAR, FAT, FASAT, FIBT, NA/NACL), whatever the delimiter or decimal mark.
 import type { Nutrients } from '../../shared/nutrition.ts';
 import { KJ_PER_KCAL, round } from '../../shared/nutrition.ts';
-import { getSetting, run, tx } from '../db.ts';
+import { all, getSetting, run, tx } from '../db.ts';
 import { loc, UserError, type Localized } from '../i18n.ts';
+import { recomputeUsing } from './recipes.ts';
 import { isZip, readZip, type ZipEntry } from './zip.ts';
 
 export interface NevoFood {
@@ -171,11 +172,22 @@ export function pickNevoEntry(entries: ZipEntry[]): ZipEntry | null {
 /** A CSV, or a .zip with the CSV inside. */
 export function parseNevoFile(buf: Buffer, filename: string): { foods: NevoFood[]; version: string | null } {
   if (isZip(buf)) {
-    const entry = pickNevoEntry(readZip(buf));
+    let entry: ZipEntry | null;
+    try {
+      entry = pickNevoEntry(readZip(buf));
+    } catch {
+      throw notNevo(); // a broken or unusual zip
+    }
     if (!entry) throw notNevo();
     if (entry.size > MAX_NEVO_TABLE_BYTES)
       throw new UserError(400, `${entry.name} is too large to be the NEVO table.`, `${entry.name} is te groot om de NEVO-tabel te zijn.`);
-    const foods = parseNevoCsv(decodeText(entry.read()));
+    let table: Buffer;
+    try {
+      table = entry.read();
+    } catch {
+      throw notNevo();
+    }
+    const foods = parseNevoCsv(decodeText(table));
     if (!foods) throw notNevo();
     return { foods, version: versionFromName(entry.name) ?? versionFromName(filename) };
   }
@@ -220,6 +232,8 @@ export async function importNevo(buf: Buffer, filename: string, versionOverride?
       [foods.map((f) => f.code)],
       c,
     );
+    // Recipes follow the new values.
+    await recomputeUsing((await all<{ id: number }>(`SELECT id FROM products WHERE source = 'nevo'`, [], c)).map((r) => r.id), c);
     const status: NevoStatus = { version, importedAt: new Date().toISOString(), count: foods.length };
     await run(`INSERT INTO settings (key, value) VALUES ('nevo', $1) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, [JSON.stringify(status)], c);
   });

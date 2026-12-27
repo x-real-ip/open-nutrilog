@@ -38,7 +38,12 @@ export const MODEL_PRICES: Record<string, { label: string; input: number; output
   'claude-sonnet-5-5': { label: 'Claude Sonnet 5.5', input: 2, output: 10, cacheRead: 0.1 },
   'claude-haiku-5-5': { label: 'Claude Haiku 5.5', input: 0.1, output: 0.5, cacheRead: 0.01 },
   'claude-opus-5-5': { label: 'Claude Opus 5.5', input: 4, output: 20, cacheRead: 0.2 },
-  // Models a refusal fallback can route to; not offered in the picker.
+  // Not in the picker, but you can type them, or a refusal fallback can route to them. Without a price a call would not
+  // count towards the monthly budget.
+  'claude-sonnet-5-6': { label: 'Claude Sonnet 5.6', input: 2, output: 10, cacheRead: 0.1 },
+  'claude-opus-5-6': { label: 'Claude Opus 5.6', input: 4, output: 20, cacheRead: 0.2 },
+  'claude-fable-5-2': { label: 'Claude Fable 5.2', input: 8, output: 40, cacheRead: 0.2 },
+  'claude-fable-5-1': { label: 'Claude Fable 5.1', input: 10, output: 50, cacheRead: 0.25 },
   'claude-sonnet-5': { label: 'Claude Sonnet 5', input: 2, output: 10, cacheRead: 0.2 },
   'claude-opus-5': { label: 'Claude Opus 5', input: 5, output: 25, cacheRead: 0.5 },
   'claude-opus-4-8': { label: 'Claude Opus 4.8', input: 5, output: 25, cacheRead: 0.5 },
@@ -70,13 +75,15 @@ function defaultModel(provider: 'anthropic' | 'openai'): string {
 export function getAiSettings(): AiSettings {
   const provider = stored.provider ?? config.ai.provider;
   const appKey = stored.apiKey?.trim() || '';
-  const apiKey = appKey || config.ai.apiKey;
+  // A key belongs to its provider: the server's key never goes to another one that was picked in the app.
+  const envKey = provider === config.ai.provider ? config.ai.apiKey : '';
+  const apiKey = appKey || envKey;
   return {
     provider,
     model: stored.model?.trim() || defaultModel(provider),
     baseUrl: (stored.baseUrl?.trim() || (provider === config.ai.provider ? config.ai.baseUrl : '')).replace(/\/$/, ''),
     apiKey,
-    keySource: appKey ? 'app' : config.ai.apiKey ? 'env' : null,
+    keySource: appKey ? 'app' : envKey ? 'env' : null,
     coachEffort: stored.coachEffort === undefined ? DEFAULT_EFFORT.coach : stored.coachEffort,
     parseEffort: stored.parseEffort === undefined ? DEFAULT_EFFORT.parse : stored.parseEffort,
     monthlyBudgetUsd: stored.monthlyBudgetUsd ?? null,
@@ -116,10 +123,11 @@ function effortOrNull(v: unknown): Effort | null {
 export async function saveAiSettings(update: AiSettingsUpdate): Promise<AiSettingsView> {
   const next: Stored = { ...stored };
   if (update.provider !== undefined) {
-    if (update.provider !== next.provider) {
-      // A different provider means a different model and address.
+    if (update.provider !== getAiSettings().provider) {
+      // A different provider means a different model, address and key.
       delete next.model;
       delete next.baseUrl;
+      delete next.apiKey;
     }
     next.provider = update.provider;
   }

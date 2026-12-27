@@ -11,6 +11,8 @@ import { config } from '../config.ts';
 import { run } from '../db.ts';
 import { mapOff, normalizeBarcode, userAgent, type OffProduct } from './off.ts';
 import { upsertOffProducts } from './products.ts';
+// Also run on its own (`npm run import:off`): this makes recipes follow the refreshed products.
+import './recipes.ts';
 
 export interface DumpOptions {
   /** A local file (plain or .gz); otherwise `url` (default OFF_DUMP_URL). */

@@ -63,7 +63,7 @@ export class AiError extends Error {
 }
 
 /** Models that accept the server-side refusal fallback ("default" routing). */
-const FALLBACK_MODELS = new Set(['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2', 'claude-fable-5-1']);
+const FALLBACK_MODELS = new Set(['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2', 'claude-fable-5-1']);
 
 function effortFor(feature: AiFeature, s: AiSettings): Effort | null {
   if (feature === 'coach') return s.coachEffort;

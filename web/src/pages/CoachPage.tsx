@@ -78,8 +78,12 @@ export default function CoachPage() {
             className="link-btn small"
             onClick={async () => {
               if (!confirm(t('Clear the conversation?', 'Het gesprek wissen?'))) return;
-              await api.clearCoach();
-              setData({ messages: [] });
+              try {
+                await api.clearCoach();
+                setData({ messages: [] });
+              } catch (e) {
+                toast((e as Error).message);
+              }
             }}
           >
             {t('Clear', 'Wissen')}

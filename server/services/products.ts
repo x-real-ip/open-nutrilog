@@ -194,8 +194,9 @@ function values(input: ProductInput): unknown[] {
 }
 
 /** Set by the recipes service: recipes that use a changed product are worked out again. */
-let onProductChange: (productId: number) => Promise<void> = async () => {};
-export function setProductChangeHook(fn: (productId: number) => Promise<void>) {
+type ProductChangeHook = (productIds: number[], db?: Queryable) => Promise<void>;
+let onProductChange: ProductChangeHook = async () => {};
+export function setProductChangeHook(fn: ProductChangeHook) {
   onProductChange = fn;
 }
 
@@ -241,7 +242,7 @@ export async function updateProduct(id: number, raw: unknown, lang: Lang): Promi
       await run('UPDATE product_prefs SET product_id = $2 WHERE product_id = $1', [id, savedId]);
     }
   }
-  await onProductChange(id);
+  await onProductChange([id]);
   return (await getProduct(savedId, lang))!;
 }
 
@@ -260,7 +261,7 @@ export async function deleteProduct(id: number): Promise<void> {
   if (current.override_of) await run('UPDATE product_prefs SET product_id = $2 WHERE product_id = $1', [id, current.override_of]).catch(() => {});
   await run('DELETE FROM products WHERE id = $1', [id]);
   // Recipes that used the original through this edit go back to the original's values.
-  if (current.override_of) await onProductChange(current.override_of);
+  if (current.override_of) await onProductChange([current.override_of]);
 }
 
 export async function setPreference(id: number, preference: ProductPreference | null): Promise<void> {
@@ -301,6 +302,7 @@ export async function upsertOffProducts(list: OffProduct[], db: Queryable = getP
     params,
     db,
   );
+  await onProductChange(res.map((r) => r.id), db);
   return res.length;
 }
 

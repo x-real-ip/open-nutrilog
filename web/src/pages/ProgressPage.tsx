@@ -105,8 +105,12 @@ export default function ProgressPage() {
 
   const remove = async (id: number, date: string, w: number) => {
     if (!confirm(t(`Remove ${kg(w)} kg of ${shortDate(date)}?`, `${kg(w)} kg van ${shortDate(date)} verwijderen?`))) return;
-    await api.deleteBodyWeight(id);
-    void reload();
+    try {
+      await api.deleteBodyWeight(id);
+      void reload();
+    } catch (err) {
+      toast((err as Error).message);
+    }
   };
 
   const latest = p.weights.at(-1);

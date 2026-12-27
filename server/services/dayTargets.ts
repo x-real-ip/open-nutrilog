@@ -159,7 +159,7 @@ async function intakeByDay(from: string, to: string): Promise<Map<string, { kcal
  * This week's maintenance without training: the formula, or the adaptive estimate from the last 28 days (today
  * left out: it isn't finished). Stored once per week so it moves at most 150 kcal from the week before.
  */
-export async function currentMaintenance(p: Profile, todayDay: string, weights?: { date: string; kg: number }[]): Promise<AdaptiveResult> {
+export async function currentMaintenance(p: Profile, todayDay: string, weights?: { date: string; kg: number }[], opts: { store?: boolean } = {}): Promise<AdaptiveResult> {
   const ws = weights ?? (await weighIns());
   const kg = weightOn(todayDay, ws, p.weightKg)!;
   const formulaBase = Math.round(bmr(bodyOf(p, kg)) * p.neat);
@@ -198,6 +198,8 @@ export async function currentMaintenance(p: Profile, todayDay: string, weights?:
     const kept = await one<{ base_kcal: number }>('SELECT base_kcal FROM tdee_history WHERE week_start = $1 AND adaptive_kcal IS NOT NULL', [week]);
     if (kept) return { ...result, base: kept.base_kcal };
   }
+  // Unsaved settings (the profile page's preview) must not become this week's maintenance.
+  if (opts.store === false) return result;
   await run(
     `INSERT INTO tdee_history (week_start, base_kcal, formula_kcal, adaptive_kcal, activities_counted, updated_at) VALUES ($1, $2, $3, $4, $5, now())
      ON CONFLICT (week_start) DO UPDATE SET base_kcal = excluded.base_kcal, formula_kcal = excluded.formula_kcal,
@@ -313,7 +315,7 @@ export async function targetFor(
 
   const kg = weightOn(day, ws, p.weightKg)!;
   const now = today(timeZoneOf(p));
-  const maintenance = await currentMaintenance(p, now, ws);
+  const maintenance = await currentMaintenance(p, now, ws, { store: !opts.profile });
   // Days before this week use the maintenance stored for their week.
   const baseFor = await baseLookup(now, maintenance);
   const base = baseFor(day);

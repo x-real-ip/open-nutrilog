@@ -19,7 +19,9 @@ import { pushRoutes } from './routes/push.ts';
 import { settingsRoutes } from './routes/settings.ts';
 
 export async function buildApp(opts: { logger?: boolean | { level: string } } = {}) {
-  const app = Fastify({ logger: opts.logger ?? false, trustProxy: true, bodyLimit: 2 * 1024 * 1024 });
+  // One proxy in front: the address it saw is the last one in X-Forwarded-For. Trusting the whole header would let a
+  // client make up its address, and with it dodge the brake on password guessing.
+  const app = Fastify({ logger: opts.logger ?? false, trustProxy: (_address: string, hop: number) => hop === 0, bodyLimit: 2 * 1024 * 1024 });
 
   await app.register(cookie);
   app.addHook('onRequest', authHook);
@@ -60,6 +62,8 @@ export async function buildApp(opts: { logger?: boolean | { level: string } } = 
     });
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith('/api/') || req.method !== 'GET') return reply.code(404).send({ error: 'Not found' });
+      // A missing file is a 404, not the app's page: a browser would keep that page as the script or photo it asked for.
+      if (/^\/assets\/|\.(js|css|map|webp|png|svg)$/.test(req.url.split('?')[0])) return reply.code(404).send({ error: 'Not found' });
       return reply.header('cache-control', 'no-cache').sendFile('index.html');
     });
   }

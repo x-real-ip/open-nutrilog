@@ -52,7 +52,7 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match(req).then((hit) => hit || Response.json({ error: 'Offline' }, { status: 503 }))),
+        .catch(() => caches.match(req).then((hit) => hit || Response.error())),
     );
     return;
   }
