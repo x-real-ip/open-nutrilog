@@ -127,6 +127,12 @@ export function bearerMatches(header: string | undefined, token: string): boolea
 }
 
 /**
+ * The path to decide on: the route that will run, not the URL as sent. The router decodes the URL before matching, so
+ * `/%61pi/profile` runs `/api/profile`; checking the raw URL would let it in without a session.
+ */
+const pathOf = (req: FastifyRequest) => req.routeOptions.url ?? req.url.split('?')[0];
+
+/**
  * /api/integration/v1/* is for the other app only: a bearer token, never a session or proxy header. Without a
  * configured token these routes don't exist (404).
  */
@@ -137,10 +143,11 @@ function integrationAuth(req: FastifyRequest, reply: FastifyReply) {
 }
 
 export async function authHook(req: FastifyRequest, reply: FastifyReply) {
-  if (req.url.startsWith(INTEGRATION_PREFIX)) return integrationAuth(req, reply);
+  const path = pathOf(req);
+  if (path.startsWith(INTEGRATION_PREFIX)) return integrationAuth(req, reply);
   req.user = resolveUser(req);
-  if (!req.url.startsWith('/api/')) return;
-  if (OPEN_PATHS.has(req.url.split('?')[0])) return;
+  if (!path.startsWith('/api/')) return;
+  if (OPEN_PATHS.has(path)) return;
   if (!req.user) {
     // Only looked up when the request is refused, so signed-in requests don't pay for it.
     const nl = langOf(await getProfile().catch(() => null)) === 'nl';
