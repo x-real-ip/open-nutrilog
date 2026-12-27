@@ -5,6 +5,8 @@
 // Spec example (kept green in server/tests/targets.test.ts): a man of 80 kg, 180 cm, 40 years, NEAT 1.4, cutting
 // 0.5 %/week → BMR 1730, base 2422, cut −440, rest day 1982 kcal; a 45-minute workout at MET 5.0 adds 240 → 2222;
 // protein 2.0 g/kg = 160 g.
+import { macroGrams } from '../../shared/nutrition.ts';
+import type { MacroSplit } from '../../shared/types.ts';
 import { formatNumber, loc, type Localized } from '../i18n.ts';
 
 export type Sex = 'male' | 'female';
@@ -48,6 +50,8 @@ export interface TargetSettings {
   ratePctPerWeek: number;
   /** null: 2.0 g/kg on a cut, 1.8 otherwise. */
   proteinGPerKg: number | null;
+  /** Your own split in % of the day's energy (training included), instead of protein per kg; null: worked out. */
+  macroSplit?: MacroSplit | null;
   /** Training-day energy goes to carbs (on) or is shared out like the rest of the day (off). */
   carbCycling: boolean;
   metStrength: number;
@@ -399,7 +403,56 @@ export function dailyTarget(
     });
   }
 
-  // Macros on the rest-day target; training-day energy goes on top.
+  const macros = s.macroSplit ? splitMacros(rest + workoutKcal, s.macroSplit, kg) : weightMacros(s, kg, rest, workoutKcal);
+  steps.push(...macros.steps);
+
+  return {
+    kcal: rest + workoutKcal,
+    proteinG: macros.proteinG,
+    carbsG: macros.carbsG,
+    fatG: macros.fatG,
+    bmr: b,
+    base,
+    baseSource: useAdaptive ? 'adaptive' : 'formula',
+    phaseAdjust: adjust,
+    restKcal: rest,
+    workoutKcal,
+    burnKcal: base + workoutKcal,
+    isTrainingDay: Boolean(w),
+    floorHit,
+    carry,
+    steps,
+  };
+}
+
+type Macros = Pick<Target, 'proteinG' | 'carbsG' | 'fatG'> & { steps: Step[] };
+
+/** Your own split: every macro its share of the whole day's energy, so it is the same on rest and training days. */
+function splitMacros(kcal: number, split: MacroSplit, kg: number): Macros {
+  const g = macroGrams(kcal, split);
+  const total = kcalText(kcal);
+  const perKg = n(g.protein / kg, 1);
+  return {
+    proteinG: g.protein,
+    carbsG: g.carbs,
+    fatG: g.fat,
+    steps: [
+      {
+        id: 'protein',
+        kcal: g.protein * 4,
+        text: loc(
+          `Protein: ${split.protein} % of ${total.en} kcal (your own split) = ${g.protein} g, ${perKg.en} g per kg.`,
+          `Eiwit: ${split.protein} % van ${total.nl} kcal (je eigen verhouding) = ${g.protein} g, ${perKg.nl} g per kg.`,
+        ),
+      },
+      { id: 'fat', kcal: g.fat * 9, text: loc(`Fat: ${split.fat} % = ${g.fat} g.`, `Vet: ${split.fat} % = ${g.fat} g.`) },
+      { id: 'carbs', kcal: g.carbs * 4, text: loc(`Carbohydrates: ${split.carbs} % = ${g.carbs} g.`, `Koolhydraten: ${split.carbs} % = ${g.carbs} g.`) },
+    ],
+  };
+}
+
+/** Protein from the body weight, fat at least 25 %, carbs the rest, on the rest-day target; training energy goes on top. */
+function weightMacros(s: TargetSettings, kg: number, rest: number, workoutKcal: number): Macros {
   const ppk = proteinPerKg(s);
   const proteinG = Math.round(ppk * kg);
   const fatRest = Math.round((FAT_MIN_SHARE * rest) / 9);
@@ -413,6 +466,7 @@ export function dailyTarget(
       carbsG += Math.round((workoutKcal * (1 - FAT_MIN_SHARE)) / 4);
     }
   }
+  const steps: Step[] = [];
   steps.push({
     id: 'protein',
     kcal: proteinG * 4,
@@ -434,24 +488,7 @@ export function dailyTarget(
         ? loc(`Carbohydrates: the rest, plus the training energy = ${carbsG} g.`, `Koolhydraten: de rest, plus de trainingsenergie = ${carbsG} g.`)
         : loc(`Carbohydrates: the rest = ${carbsG} g.`, `Koolhydraten: de rest = ${carbsG} g.`),
   });
-
-  return {
-    kcal: rest + workoutKcal,
-    proteinG,
-    carbsG,
-    fatG,
-    bmr: b,
-    base,
-    baseSource: useAdaptive ? 'adaptive' : 'formula',
-    phaseAdjust: adjust,
-    restKcal: rest,
-    workoutKcal,
-    burnKcal: base + workoutKcal,
-    isTrainingDay: Boolean(w),
-    floorHit,
-    carry,
-    steps,
-  };
+  return { proteinG, carbsG, fatG, steps };
 }
 
 // ---------- Adaptive TDEE ----------

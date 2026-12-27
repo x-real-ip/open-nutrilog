@@ -21,6 +21,7 @@ export function settingsOf(p: Profile): TargetSettings {
     phase: p.phase,
     ratePctPerWeek: p.ratePctPerWeek,
     proteinGPerKg: p.proteinGPerKg,
+    macroSplit: p.macroSplit,
     carbCycling: p.carbCycling,
     metStrength: p.metStrength,
     workoutEnergyShare: p.workoutEnergyShare,

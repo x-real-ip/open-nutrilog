@@ -90,6 +90,9 @@ approach and adapt it. There is no shared package between the two repos; copying
   compound. The next day (`carryNextDay`) is measured against the target the day before was shown (with its own carry),
   so making up evens out; it chains from the first complete day after a gap, at most `CARRY_CHAIN_DAYS` back, so
   `targetFor()` and `daySummaries()` give the same number. `dayTargets.ts` only gathers those days.
+- An own macro split (`macroSplit`, whole % adding up to 100) replaces protein per kg and carb cycling, and applies to the
+  whole day's target, training included. Its grams come from `macroGrams` in `shared/nutrition.ts`, which the profile
+  page uses too.
 - Keep the spec example green: a man of 80 kg, 180 cm, 40 years, NEAT 1.4, cutting 0.5 %/week → BMR 1730,
   base 2422, cut −440, rest-day target 1982 kcal; a 45-minute workout at MET 5.0 adds 240 → 2222 kcal; protein
   2.0 g/kg = 160 g.

@@ -126,6 +126,11 @@ test('days and phase: intake against target, deficit against maintenance, protei
     avgEnergyBalance14d: 1800 - 2422,
     loggedDays14d: 3,
   });
+  // With an own split the protein target per kg follows from it: 40 % of 1982 kcal is 198 g for 80 kg.
+  await call('PUT', '/api/profile', { ...spec, macroSplit: { protein: 40, carbs: 35, fat: 25 } });
+  assert.equal((await call('GET', '/api/integration/v1/phase', undefined, bearer)).body.proteinGPerKg, 2.48);
+  assert.equal((await call('PUT', '/api/profile', { ...spec, macroSplit: { protein: 40, carbs: 40, fat: 25 } })).status, 400, 'has to add up to 100 %');
+  await call('PUT', '/api/profile', spec);
   assert.equal((await call('GET', `/api/integration/v1/days?from=${today}&to=${addDays(today, -1)}`, undefined, bearer)).status, 400);
 });
 

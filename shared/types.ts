@@ -26,6 +26,8 @@ export interface ProfileLimits {
   /** The fastest pace per phase; the engine caps at it. */
   ratePctPerWeekByPhase: Record<'cut' | 'maintain' | 'bulk', number>;
   proteinGPerKg: Range;
+  /** Each part of an own macro split, in %. */
+  macroPct: Range;
   metStrength: Range;
   trainingMinutes: Range;
   workoutEnergyShare: Range;
@@ -34,6 +36,13 @@ export interface ProfileLimits {
   carryMaxKcal: Range;
   fastingGoalHours: Range;
   shiftKcal: Range;
+}
+
+/** An own split of the day's energy over the macros, in whole % adding up to 100. */
+export interface MacroSplit {
+  protein: number;
+  carbs: number;
+  fat: number;
 }
 
 export interface Profile {
@@ -54,7 +63,9 @@ export interface Profile {
   ratePctPerWeek: number;
   /** null: 2.0 g/kg on a cut, 1.8 otherwise. */
   proteinGPerKg: number | null;
-  /** Training-day energy goes to carbohydrates. */
+  /** Your own split in % of the day's energy, instead of protein per kg; null: protein per kg, fat 25 %, carbs the rest. */
+  macroSplit: MacroSplit | null;
+  /** Training-day energy goes to carbohydrates. Not used with an own split: that holds on every day. */
   carbCycling: boolean;
   metStrength: number;
   /** Expected length of a training, used when you mark a day as a training day before the workout. */
