@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { deleteBodyWeight, importBodyWeights, listBodyWeights, logBodyWeight } from '../services/bodyWeight.ts';
-import { progress, setMark, targetFor } from '../services/dayTargets.ts';
+import { progress, setMark, targetFor, totalBalance } from '../services/dayTargets.ts';
 import { changeFast, deleteFast, endFast, getFasting, startFast } from '../services/fasting.ts';
 import { daySchema, today } from '../services/days.ts';
 import { getProfile, profileSchema, timeZoneOf } from '../services/profile.ts';
@@ -53,6 +53,9 @@ export async function targetRoutes(app: FastifyInstance) {
     const { day } = z.object({ day: daySchema.optional() }).parse(req.query);
     return weekReport(day, langOf(await getProfile()));
   });
+
+  // Eaten against burned over all days ticked as complete.
+  app.get('/api/balance', async () => totalBalance());
 
   app.get('/api/progress', async (req) => {
     const { days } = z.object({ days: z.coerce.number().int().min(7).max(366).default(56) }).parse(req.query);

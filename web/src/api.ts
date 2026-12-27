@@ -1,4 +1,5 @@
 import type {
+  BalanceResponse,
   AiSettingsUpdate,
   AiSettingsView,
   AiUsageSummary,
@@ -116,6 +117,7 @@ export const api = {
   deleteBodyWeight: (id: number) => request<{ entries: BodyWeightEntry[] }>('DELETE', `/api/body-weights/${id}`),
   importBodyWeights: (entries: { date: string; weightKg: number }[], overwrite: boolean) =>
     request<{ added: number; updated: number; skipped: number; entries: BodyWeightEntry[] }>('POST', '/api/body-weights/import', { entries, overwrite }),
+  balance: () => request<BalanceResponse>('GET', '/api/balance'),
   progress: (days = 56) => request<ProgressResponse>('GET', `/api/progress?days=${days}`),
   fasting: () => request<FastingState>('GET', '/api/fasting'),
   startFast: (goalHours: number, startedAt?: string) => request<FastingState>('POST', '/api/fasting/start', { goalHours, startedAt }),
