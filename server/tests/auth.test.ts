@@ -61,6 +61,18 @@ test('password: login sets a session cookie; wrong password and changed password
   assert.equal((await get('/api/profile', { cookie: `nutrilog_session=${cookie.value.replace(/.$/, 'x')}` })).statusCode, 401);
 });
 
+test('an encoded URL needs a session or token just like the plain one', async () => {
+  config.auth.mode = 'password';
+  config.auth.password = 'hunter2';
+  for (const url of ['/%61pi/profile', '/ap%69/export/json', '/%61pi/integration/v1/phase', '/api/%69ntegration/v1/phase', '/%61pi/unknown']) {
+    const status = (await get(url)).statusCode;
+    assert.ok(status === 401 || status === 404, `${url} answered ${status}`);
+  }
+  assert.equal((await get('/%61pi/profile')).statusCode, 401);
+  assert.equal((await get('/ap%69/export/json')).statusCode, 401);
+  assert.equal((await get('/api/info?x=1')).statusCode, 200, 'open paths stay open, also with a query');
+});
+
 test('proxy: trusts the Authentik headers and applies the allowlist', async () => {
   config.auth.mode = 'proxy';
   assert.equal((await get('/api/profile')).statusCode, 401);
