@@ -1,5 +1,5 @@
-// The link with Open Strength: token-only integration API, workouts making training days, data one way (weigh-ins
-// go there, with an outbox while it is down; nothing but workouts comes here), and quiet degradation.
+// The link with Open Strength: token-only integration API, workouts making training days, other activities adding their
+// energy (never twice), the pace advice, weigh-ins going there (with an outbox while it is down), and quiet degradation.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -13,6 +13,9 @@ const testDb = await startTestDb();
 const received: { method: string; url: string; auth: string; body: string }[] = [];
 let strengthDown = false;
 let workouts: unknown[] = [];
+/** null: an older Open Strength without the route. */
+let activities: unknown[] | null = [];
+let trend: unknown = { exercises: 0, changePct: null, down: 0, up: 0 };
 const strengthWeights = [
   { date: '2026-10-01', weightKg: 82.4 },
   { date: '2026-10-08', weightKg: 81.9 },
@@ -30,6 +33,8 @@ const fake = http.createServer((req, res) => {
     const url = new URL(req.url!, 'http://x');
     if (url.pathname === '/api/integration/v1/profile') res.end(JSON.stringify({ goal: 'hypertrophy', level: 'intermediate', age: 40, heightCm: 180, weightKg: 82, language: 'en' }));
     else if (url.pathname === '/api/integration/v1/workouts') res.end(JSON.stringify(workouts));
+    else if (url.pathname === '/api/integration/v1/activities') activities ? res.end(JSON.stringify(activities)) : res.writeHead(404).end('{}');
+    else if (url.pathname === '/api/integration/v1/strength-trend') res.end(JSON.stringify(trend));
     else if (url.pathname === '/api/integration/v1/body-weights' && req.method === 'GET') res.end(JSON.stringify(strengthWeights));
     else res.end(JSON.stringify({ ok: true }));
   });
@@ -42,6 +47,7 @@ const { openDb, closeDb, run } = await import('../db.ts');
 const { initAuth } = await import('../auth.ts');
 const { buildApp } = await import('../app.ts');
 const { addDays } = await import('../services/days.ts');
+const { weekStart } = await import('../services/dayTargets.ts');
 const { clearStrengthCache, flushOutbox } = await import('../services/strength.ts');
 
 await openDb(testDb.url);
@@ -77,6 +83,9 @@ beforeEach(async () => {
   link(false);
   strengthDown = false;
   workouts = [];
+  activities = [];
+  trend = { exercises: 0, changePct: null, down: 0, up: 0 };
+  await run("DELETE FROM settings WHERE key = 'pace_advice_answered'");
   received.length = 0;
   await call('POST', '/api/import/json', { app: 'open-nutrilog', tables: {} });
   await run('DELETE FROM integration_outbox');
@@ -149,7 +158,85 @@ test('workouts from Open Strength make training days; a finished one counts its 
   assert.equal(linkedNow.status, 'ok');
   assert.equal(linkedNow.todayWorkouts[0].dayName, 'Full body A');
   assert.equal(linkedNow.profile, undefined, 'Open Strength\'s profile is not read');
-  assert.ok(received.filter((r) => r.method === 'GET').every((r) => r.url.startsWith('/api/integration/v1/workouts?')), 'only workouts are read');
+  assert.ok(received.filter((r) => r.method === 'GET').every((r) => /^\/api\/integration\/v1\/(workouts\?|activities\?|strength-trend$)/.test(r.url)), 'only workouts, activities and the strength trend are read');
+});
+
+test('other activities from Open Strength add their energy to the day; walks do not', async () => {
+  link(true);
+  await call('PUT', '/api/profile', spec);
+  activities = [
+    { id: 1, date: today, name: 'Cycling, commute', category: 'cycling', minutes: 40, met: 6.8 },
+    { id: 2, date: today, name: 'Walking, brisk (5.6–6.3 km/h)', category: 'walking', minutes: 60, met: 4.8 },
+  ];
+  let t = (await call('GET', `/api/targets/${today}`)).body.target;
+  assert.deepEqual([t.kcal, t.activityKcal, t.isTrainingDay], [1982 + 309, 309, false]);
+  assert.deepEqual(t.activities, [{ name: 'Cycling, commute', minutes: 40 }]);
+  const day = (await call('GET', `/api/integration/v1/days?from=${today}&to=${today}`, undefined, bearer)).body[0];
+  assert.equal(day.targetKcal, 1982 + 309, 'Open Strength sees the same target');
+
+  await call('PUT', '/api/profile', { ...spec, countActivities: false });
+  t = (await call('GET', `/api/targets/${today}`)).body.target;
+  assert.deepEqual([t.kcal, t.activities], [1982, []], 'your choice');
+
+  // An older Open Strength without the route: everything else keeps working.
+  await call('PUT', '/api/profile', spec);
+  clearStrengthCache();
+  activities = null;
+  workouts = [{ id: 7, date: today, startedAt: '', finishedAt: '', status: 'completed', durationMinutes: 45, dayName: 'A', isDeload: false, totalSets: 18, volumeKg: 9000 }];
+  assert.equal((await call('GET', `/api/targets/${today}`)).body.target.kcal, 2222);
+  assert.equal((await call('GET', '/api/linked/strength')).body.status, 'ok');
+});
+
+test('activities are never counted twice: maintenance leaves them out, earlier weeks keep their targets', async () => {
+  link(true);
+  await call('PUT', '/api/profile', { ...spec, countActivities: false });
+  activities = [];
+  for (let i = 1; i <= 28; i++) {
+    const day = addDays(today, -i);
+    await call('PUT', `/api/diary/entries/${crypto.randomUUID()}`, { day, mealId: 1, productId: null, amount: 2700, unit: 'kcal', quick: { name: '', kcal: 2700, protein: 120, carbs: null, fat: null } });
+    await call('PUT', `/api/days/${day}/mark`, { complete: true });
+    await run('INSERT INTO body_weights (measured_on, weight_kg, created_at) VALUES ($1, 80, now()) ON CONFLICT DO NOTHING', [day]);
+    activities.push({ id: i, date: day, name: 'Cycling, commute', category: 'cycling', minutes: 40, met: 6.8 });
+  }
+  activities.push({ id: 99, date: today, name: 'Cycling, commute', category: 'cycling', minutes: 40, met: 6.8 });
+  clearStrengthCache();
+  const target = async (day = today) => (await call('GET', `/api/targets/${day}`)).body.target;
+  let t = await target();
+  assert.deepEqual([t.base, t.activityKcal, t.burnKcal], [2700, 0, 2700], 'off: part of the maintenance');
+  // Last week was worked out like that too.
+  const lastWeek = addDays(weekStart(today), -7);
+  await run('INSERT INTO tdee_history (week_start, base_kcal, formula_kcal, adaptive_kcal, updated_at) VALUES ($1, 2700, 2422, 2700, now())', [lastWeek]);
+
+  await call('PUT', '/api/profile', spec);
+  t = await target();
+  assert.ok(Math.abs(t.base - (2700 - 309)) <= 1, 'the maintenance leaves the rides out, at once');
+  assert.ok(Math.abs(t.burnKcal - 2700) <= 1, 'and with today’s ride the day burns what it did');
+  const past = await target(lastWeek);
+  assert.deepEqual([past.base, past.activityKcal, past.burnKcal], [2700, 0, 2700], 'last week had them in its maintenance');
+
+  // Down: this week's maintenance stands instead of jumping up without the rides.
+  strengthDown = true;
+  clearStrengthCache();
+  assert.ok(Math.abs((await target()).base - (2700 - 309)) <= 1);
+});
+
+test('losing strength on a cut suggests a calmer pace, until you answer', async () => {
+  link(true);
+  await call('PUT', '/api/profile', spec);
+  const advice = async () => (await call('GET', '/api/linked/strength')).body.paceAdvice;
+  assert.equal(await advice(), null, 'no trend yet');
+  trend = { exercises: 6, changePct: -4, down: 5, up: 1 };
+  clearStrengthCache();
+  const a = await advice();
+  assert.deepEqual(a.suggestion, { phase: 'cut', ratePctPerWeek: 0.25 });
+  assert.match(a.text, /down 4 % on average/);
+  assert.equal((await call('GET', '/api/profile')).body.profile.ratePctPerWeek, 0.5, 'nothing changes by itself');
+  assert.equal((await call('POST', '/api/pace-advice/answered')).status, 200);
+  assert.equal(await advice(), null, 'quiet for three weeks');
+  await run("UPDATE settings SET value = $1 WHERE key = 'pace_advice_answered'", [addDays(today, -21)]);
+  assert.notEqual(await advice(), null);
+  await call('PUT', '/api/profile', { ...spec, phase: 'maintain' });
+  assert.equal(await advice(), null, 'only on a cut');
 });
 
 test('Open Strength down: targets fall back quickly to the days you mark yourself', async () => {
@@ -209,5 +296,5 @@ test('linking never brings Open Strength\'s weigh-ins or profile here', async ()
   assert.equal((await call('GET', '/api/linked/strength')).body.status, 'ok');
   const entries = (await call('GET', '/api/body-weights')).body.entries;
   assert.deepEqual(entries.map((e: any) => [e.date, e.weightKg]), [['2026-10-08', 83]], 'only the weigh-ins made here');
-  assert.deepEqual([...new Set(received.map((r) => `${r.method} ${new URL(r.url, 'http://x').pathname}`))], ['GET /api/integration/v1/workouts']);
+  assert.ok(received.length > 0 && received.every((r) => r.method === 'GET' && !/body-weights|profile/.test(r.url)), 'neither is asked for');
 });

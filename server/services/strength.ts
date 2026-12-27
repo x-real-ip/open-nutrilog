@@ -3,12 +3,14 @@
 // Open Strength is down the link is "not reachable" and targets fall back to the days you mark yourself.
 //
 // Data goes one way, from here to Open Strength: your weigh-ins are sent there (queued in integration_outbox while
-// it is down) and it reads your nutrition phase. The only thing read from Open Strength is your workouts: in
-// progress or finished, they make a day a training day and add their energy to the target. Its profile and
-// weigh-ins never come here.
+// it is down) and it reads your nutrition phase. Read from Open Strength: your workouts (in progress or finished, they
+// make a day a training day and add their energy to the target), the other activities you log there (they add their
+// energy too) and whether your strength holds up (for the pace advice on a cut). Its profile, weigh-ins and steps
+// never come here.
 import { config } from '../config.ts';
 import { all, one, run } from '../db.ts';
-import type { Workout } from './targets.ts';
+import type { LinkedActivities } from './dayTargets.ts';
+import type { StrengthTrend, Workout } from './targets.ts';
 
 export type LinkStatus = 'off' | 'ok' | 'unreachable';
 
@@ -23,6 +25,23 @@ export interface StrengthWorkout {
   isDeload: boolean;
   totalSets: number;
   volumeKg: number;
+}
+
+export interface StrengthActivity {
+  id: number;
+  date: string;
+  name: string;
+  category: 'walking' | 'running' | 'cycling' | 'strength' | 'conditioning' | 'mobility' | 'other';
+  minutes: number;
+  met: number;
+}
+
+class StrengthError extends Error {
+  status: number;
+  constructor(status: number) {
+    super(`Open Strength answered ${status}`);
+    this.status = status;
+  }
 }
 
 export function linked(): boolean {
@@ -52,13 +71,14 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     body: body !== undefined ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(config.integration.timeoutMs),
   });
-  if (!res.ok) throw new Error(`Open Strength answered ${res.status}`);
+  if (!res.ok) throw new StrengthError(res.status);
   lastStatus = 'ok';
   failedAt = 0;
   return (await res.json()) as T;
 }
 
-async function cachedGet<T>(path: string): Promise<T | null> {
+/** null when it can't be read. `missing`: the answer for an older Open Strength that doesn't have this route (404). */
+async function cachedGet<T>(path: string, missing?: T): Promise<T | null> {
   if (!linked()) {
     lastStatus = 'off';
     return null;
@@ -73,7 +93,11 @@ async function cachedGet<T>(path: string): Promise<T | null> {
     const value = await call<T>('GET', path);
     cache.set(path, { at: Date.now(), value });
     return value;
-  } catch {
+  } catch (err) {
+    if (missing !== undefined && err instanceof StrengthError && err.status === 404) {
+      cache.set(path, { at: Date.now(), value: missing });
+      return missing;
+    }
     lastStatus = 'unreachable';
     failedAt = Date.now();
     return null;
@@ -105,6 +129,27 @@ export async function workoutsByDay(from: string, to: string): Promise<Map<strin
     });
   }
   return out;
+}
+
+/**
+ * Other activities per day for the target engine (cycling, running, …). Walks are left out, like steps: ordinary
+ * walking is in the activity factor of the profile already.
+ */
+export async function activitiesByDay(from: string, to: string): Promise<LinkedActivities> {
+  const days: LinkedActivities['days'] = new Map();
+  if (!linked()) return { status: 'off', days };
+  const list = await cachedGet<StrengthActivity[] | 'none'>(`/activities?from=${from}&to=${to}`, 'none');
+  if (list === null) return { status: 'down', days };
+  if (list === 'none') return { status: 'off', days };
+  for (const a of list) {
+    if (a.category === 'walking') continue;
+    days.set(a.date, [...(days.get(a.date) ?? []), { name: a.name, minutes: a.minutes, met: a.met }]);
+  }
+  return { status: 'ok', days };
+}
+
+export async function strengthTrend(): Promise<StrengthTrend | null> {
+  return cachedGet<StrengthTrend>('/strength-trend', { exercises: 0, changePct: null, down: 0, up: 0 });
 }
 
 // ---------- Body weight: this app owns it ----------

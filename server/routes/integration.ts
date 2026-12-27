@@ -1,10 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { all } from '../db.ts';
-import { currentMaintenance, daySummaries, missingFields, setWorkoutSource } from '../services/dayTargets.ts';
-import { addDays, daySchema, daysBetween, today } from '../services/days.ts';
+import { currentMaintenance, daySummaries, lastTwoWeeks, missingFields, setActivitySource, setWorkoutSource } from '../services/dayTargets.ts';
+import { daySchema, daysBetween, today } from '../services/days.ts';
 import { getProfile, timeZoneOf } from '../services/profile.ts';
-import { linked, linkStatus, outboxSize, strengthWorkouts, workoutsByDay } from '../services/strength.ts';
+import { answerPaceAdvice, currentPaceAdvice } from '../services/paceAdvice.ts';
+import { activitiesByDay, linked, linkStatus, outboxSize, strengthWorkouts, workoutsByDay } from '../services/strength.ts';
 import { proteinPerKg } from '../services/targets.ts';
 
 const range = z
@@ -13,11 +14,13 @@ const range = z
 
 // Workouts from Open Strength make training days (when linked; otherwise no workouts, never an error).
 setWorkoutSource(async (from, to) => (linked() ? workoutsByDay(from, to) : new Map()));
+// Its other activities (cycling, running) add their energy to the day they happen on.
+setActivitySource(activitiesByDay);
 
 /**
  * The versioned API for Open Strength (/api/integration/v1/*): a bearer token only, checked in authHook (404 when no
- * token is configured). Read only: data goes one way, from here to Open Strength. Plus /api/linked/strength, which the
- * PWA calls after the page has rendered.
+ * token is configured). Read only: Open Strength never writes here. Plus /api/linked/strength, which the PWA calls after
+ * the page has rendered.
  */
 export async function integrationRoutes(app: FastifyInstance) {
   // Intake and target per day, in this app's time zone.
@@ -44,23 +47,18 @@ export async function integrationRoutes(app: FastifyInstance) {
     if (!p || missingFields(p, weights.length > 0).length) return null;
     const now = today(timeZoneOf(p));
     const maintenance = await currentMaintenance(p, now);
-    const summaries = (await daySummaries(addDays(now, -14), now)).days;
-    const days = summaries.filter((d) => d.date < now);
     // An own split has no protein per kg of its own: it follows from today's target.
-    const current = summaries.find((d) => d.date === now);
+    const current = (await daySummaries(now, now)).days[0];
     const splitPerKg = p.macroSplit && current?.targetProteinG != null && current.weightKg ? Math.round((current.targetProteinG / current.weightKg) * 100) / 100 : null;
-    const complete = days.filter((d) => d.logged && d.complete && d.maintenanceKcal !== null);
-    const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
-    const balance = avg(complete.map((d) => d.kcal - d.maintenanceKcal!));
-    const protein = avg(complete.filter((d) => d.weightKg).map((d) => d.proteinG / d.weightKg!));
+    const recent = await lastTwoWeeks(now);
     return {
       phase: p.phase,
       ratePctPerWeek: p.phase === 'maintain' ? 0 : p.ratePctPerWeek,
       estimatedTdee: maintenance.base,
       proteinGPerKg: splitPerKg ?? proteinPerKg(p),
-      avgProteinGPerKg14d: protein === null ? null : Math.round(protein * 100) / 100,
-      avgEnergyBalance14d: balance === null ? null : Math.round(balance),
-      loggedDays14d: complete.length,
+      avgProteinGPerKg14d: recent.proteinGPerKg,
+      avgEnergyBalance14d: recent.energyBalance,
+      loggedDays14d: recent.completeDays,
     };
   });
 
@@ -69,7 +67,13 @@ export async function integrationRoutes(app: FastifyInstance) {
     return all('SELECT measured_on AS "date", weight_kg AS "weightKg" FROM body_weights WHERE measured_on BETWEEN $1 AND $2 ORDER BY measured_on', [from, to]);
   });
 
-  // For the PWA: the link's status and today's workouts. Loaded after the page.
+  // The pace advice is applied (by saving the profile) or put off: either way it stays quiet for a while.
+  app.post('/api/pace-advice/answered', async () => {
+    await answerPaceAdvice();
+    return { ok: true };
+  });
+
+  // For the PWA: the link's status, today's workouts and the pace advice. Loaded after the page.
   app.get('/api/linked/strength', async () => {
     const now = today(timeZoneOf(await getProfile()));
     const status = await linkStatus(now);
@@ -77,6 +81,7 @@ export async function integrationRoutes(app: FastifyInstance) {
       status,
       todayWorkouts: status === 'ok' ? await strengthWorkouts(now, now) : [],
       pendingWeights: status === 'off' ? 0 : await outboxSize(),
+      paceAdvice: status === 'ok' ? await currentPaceAdvice() : null,
     };
   });
 }

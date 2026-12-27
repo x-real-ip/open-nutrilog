@@ -70,7 +70,8 @@ export interface Profile {
   metStrength: number;
   /** Expected length of a training, used when you mark a day as a training day before the workout. */
   trainingMinutes: number;
-  /** How much of the workout energy counts: 0, 50 or 100 %. */
+  /** Other activities from Open Strength (cycling, running) add their energy to that day's target. */
+  countActivities: boolean;
   /** How much of the workout energy counts (0–100 %). */
   workoutEnergyShare: number;
   /** The page the app opens on. */
@@ -317,7 +318,10 @@ export interface DayTarget {
   phaseAdjust: number;
   restKcal: number;
   workoutKcal: number;
-  /** What the day burns: resting energy, daily activity and training. Eaten minus this is the energy balance. */
+  /** Energy of the other activities logged in Open Strength (cycling, running). */
+  activityKcal: number;
+  activities: { name: string; minutes: number }[];
+  /** What the day burns: resting energy, daily activity, training and other activities. Eaten minus this is the energy balance. */
   burnKcal: number;
   isTrainingDay: boolean;
   floorHit: boolean;
@@ -436,13 +440,20 @@ export interface WeekReport {
 
 // ---------- Open Strength ----------
 
+/** A calmer pace suggested because strength drops on a cut. Nothing changes until you confirm it. */
+export interface PaceAdvice {
+  text: string;
+  /** null with your own calorie target: the pace does nothing then. */
+  suggestion: PhaseSuggestion | null;
+}
+
 /** The link with Open Strength, for the PWA (GET /api/linked/strength). */
-/** The link with Open Strength. Data goes one way, from here to there; only its workouts are read. */
 export interface LinkedStrength {
   status: 'off' | 'ok' | 'unreachable';
   todayWorkouts: { id: number; status: 'in_progress' | 'completed'; durationMinutes: number; dayName: string; totalSets: number; volumeKg: number }[];
   /** Weigh-ins waiting to be sent. */
   pendingWeights: number;
+  paceAdvice: PaceAdvice | null;
 }
 
 // ---------- AI ----------

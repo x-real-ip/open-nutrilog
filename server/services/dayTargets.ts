@@ -7,7 +7,7 @@ import { langOf, pick, type Lang } from '../i18n.ts';
 import { addDays, daySchema, daysBetween, today } from './days.ts';
 import { getProfile, timeZoneOf } from './profile.ts';
 import { listMeals } from './meals.ts';
-import { adaptiveTdee, bmr, carryNextDay, carryOver, dailyTarget, ewma, mealTargets, workoutEnergy, type Carry, type CarryDay, type AdaptiveResult, type Body, type Target, type TargetSettings, type Workout } from './targets.ts';
+import { activityEnergy, adaptiveTdee, bmr, carryNextDay, carryOver, dailyTarget, ewma, mealTargets, workoutEnergy, type Activity, type Carry, type CarryDay, type AdaptiveResult, type Body, type Target, type TargetSettings, type Workout } from './targets.ts';
 
 /** Monday of the week a day is in. */
 export function weekStart(day: string): string {
@@ -98,6 +98,36 @@ async function workoutsBetween(p: Profile, from: string, to: string, marks: Map<
   return out;
 }
 
+/**
+ * Other activities per day, logged in Open Strength. `off`: not linked (or an Open Strength that doesn't share them),
+ * so they are part of the maintenance; `down`: linked, but not reachable right now.
+ */
+export interface LinkedActivities {
+  status: 'off' | 'down' | 'ok';
+  days: Map<string, Activity[]>;
+}
+export type ActivitySource = (from: string, to: string) => Promise<LinkedActivities>;
+
+const NO_ACTIVITIES: LinkedActivities = { status: 'off', days: new Map() };
+let linkedActivities: ActivitySource = async () => NO_ACTIVITIES;
+
+/** Used by the Open Strength link; tests can swap it too. */
+export function setActivitySource(source: ActivitySource) {
+  linkedActivities = source;
+}
+
+/**
+ * The activities that count for a day's target. They come on top only in weeks whose maintenance leaves them out: this
+ * week and later when the setting is on, an earlier week as it was worked out then. So they are never counted twice.
+ */
+async function activitiesBetween(p: Profile, from: string, to: string, now: string): Promise<Map<string, Activity[]>> {
+  const { days } = await linkedActivities(from, to).catch(() => NO_ACTIVITIES);
+  if (!days.size) return days;
+  const rows = await all<{ week_start: string }>('SELECT week_start FROM tdee_history WHERE activities_counted');
+  const counted = new Set(rows.map((r) => r.week_start));
+  return new Map([...days].filter(([d]) => (weekStart(d) >= weekStart(now) ? p.countActivities : counted.has(weekStart(d)))));
+}
+
 // ---------- Weights ----------
 
 async function weighIns(db: Queryable = getPool()): Promise<{ date: string; kg: number }[]> {
@@ -137,6 +167,8 @@ export async function currentMaintenance(p: Profile, todayDay: string, weights?:
   const to = addDays(todayDay, -1);
   const marks = await getMarks(from, to);
   const workouts = await workoutsBetween(p, from, to, marks);
+  const activities = await linkedActivities(from, to).catch(() => NO_ACTIVITIES);
+  const countActivities = p.countActivities && activities.status === 'ok';
   const intake = await intakeByDay(from, to);
   const days = [];
   for (let d = from; d <= to; d = addDays(d, 1)) {
@@ -146,24 +178,31 @@ export async function currentMaintenance(p: Profile, todayDay: string, weights?:
       kcal: intake.get(d)?.kcal ?? null,
       complete: marks.get(d)?.complete ?? false,
       workoutKcal: w ? workoutEnergy(p.metStrength, weightOn(d, ws, kg)!, w.minutes, p.workoutEnergyShare) : 0,
+      activityKcal: activityEnergy(activities.days.get(d) ?? [], weightOn(d, ws, kg)!, p.workoutEnergyShare),
     });
   }
   const week = weekStart(todayDay);
-  const prev = await one<{ week_start: string; base_kcal: number }>(
-    'SELECT week_start, base_kcal FROM tdee_history WHERE week_start < $1 AND adaptive_kcal IS NOT NULL ORDER BY week_start DESC LIMIT 1',
+  const prev = await one<{ week_start: string; base_kcal: number; activities_counted: boolean }>(
+    'SELECT week_start, base_kcal, activities_counted FROM tdee_history WHERE week_start < $1 AND adaptive_kcal IS NOT NULL ORDER BY week_start DESC LIMIT 1',
     [week],
   );
   const result = adaptiveTdee({
     days,
     weights: ws.filter((w) => w.date >= from && w.date <= to),
     formulaBase,
-    previous: prev ? { base: prev.base_kcal, weeksAgo: Math.max(1, Math.round(daysBetween(prev.week_start, week) / 7)) } : null,
+    previous: prev ? { base: prev.base_kcal, weeksAgo: Math.max(1, Math.round(daysBetween(prev.week_start, week) / 7)), countActivities: prev.activities_counted } : null,
+    countActivities,
   });
+  // Open Strength is down, so training and activities are missing from the sum: this week's earlier answer stands.
+  if (activities.status === 'down' && result.status === 'ok') {
+    const kept = await one<{ base_kcal: number }>('SELECT base_kcal FROM tdee_history WHERE week_start = $1 AND adaptive_kcal IS NOT NULL', [week]);
+    if (kept) return { ...result, base: kept.base_kcal };
+  }
   await run(
-    `INSERT INTO tdee_history (week_start, base_kcal, formula_kcal, adaptive_kcal, updated_at) VALUES ($1, $2, $3, $4, now())
+    `INSERT INTO tdee_history (week_start, base_kcal, formula_kcal, adaptive_kcal, activities_counted, updated_at) VALUES ($1, $2, $3, $4, $5, now())
      ON CONFLICT (week_start) DO UPDATE SET base_kcal = excluded.base_kcal, formula_kcal = excluded.formula_kcal,
-       adaptive_kcal = excluded.adaptive_kcal, updated_at = now()`,
-    [week, result.base, result.formulaBase, result.status === 'ok' ? result.base : null],
+       adaptive_kcal = excluded.adaptive_kcal, activities_counted = excluded.activities_counted, updated_at = now()`,
+    [week, result.base, result.formulaBase, result.status === 'ok' ? result.base : null, countActivities],
   );
   return result;
 }
@@ -172,9 +211,9 @@ function adaptiveView(r: AdaptiveResult, lang: Lang): AdaptiveView {
   return { status: r.status, base: r.base, formulaBase: r.formulaBase, loggedDays: r.loggedDays, weighIns: r.weighIns, spanDays: r.spanDays, text: pick(r.text, lang) };
 }
 
-function targetView(t: Target, workout: Workout | null, lang: Lang): DayTarget {
+function targetView(t: Target, workout: Workout | null, activities: Activity[], lang: Lang): DayTarget {
   const { steps, ...rest } = t;
-  return { ...rest, workout, steps: steps.map((s) => ({ id: s.id, kcal: s.kcal, text: pick(s.text, lang) })) };
+  return { ...rest, workout, activities: activities.map((a) => ({ name: a.name, minutes: a.minutes })), steps: steps.map((s) => ({ id: s.id, kcal: s.kcal, text: pick(s.text, lang) })) };
 }
 
 // ---------- Targets ----------
@@ -200,13 +239,13 @@ async function baseLookup(now: string, current: AdaptiveResult): Promise<(d: str
 }
 
 /** A day's target in kcal with a given carry, remembered per day and carry (the chains below share most steps). */
-function kcalWithCarry(p: Profile, ws: { date: string; kg: number }[], baseFor: (d: string) => Base, workouts: Map<string, Workout>) {
+function kcalWithCarry(p: Profile, ws: { date: string; kg: number }[], baseFor: (d: string) => Base, workouts: Map<string, Workout>, activities: Map<string, Activity[]>) {
   const memo = new Map<string, number>();
   return (d: string, carry: Carry | null): number => {
     const key = `${d} ${carry?.perDay ?? 0}`;
     let kcal = memo.get(key);
     if (kcal === undefined) {
-      kcal = dailyTarget(bodyOf(p, weightOn(d, ws, p.weightKg)!), settingsOf(p), { base: baseFor(d), workout: workouts.get(d) ?? null, day: d, carry }).kcal;
+      kcal = dailyTarget(bodyOf(p, weightOn(d, ws, p.weightKg)!), settingsOf(p), { base: baseFor(d), workout: workouts.get(d) ?? null, activities: activities.get(d), day: d, carry }).kcal;
       memo.set(key, kcal);
     }
     return kcal;
@@ -279,6 +318,7 @@ export async function targetFor(
   const baseFor = await baseLookup(now, maintenance);
   const base = baseFor(day);
   const workout = (await workoutsBetween(p, day, day, new Map([[day, mark]]))).get(day) ?? null;
+  const activities = (await activitiesBetween(p, day, day, now)).get(day) ?? [];
   let carry: Carry | null = null;
   if (p.carryMode === 'day') {
     // The days before it, back as far as a chain can reach; only finished ones.
@@ -287,7 +327,7 @@ export async function targetFor(
     if (from <= end) {
       const marks = await getMarks(from, end);
       const workouts = await workoutsBetween(p, from, end, marks);
-      carry = nextDayCarry(day, now, eatenOf(await intakeByDay(from, end), marks), kcalWithCarry(p, ws, baseFor, workouts), p.carryMaxKcal);
+      carry = nextDayCarry(day, now, eatenOf(await intakeByDay(from, end), marks), kcalWithCarry(p, ws, baseFor, workouts, await activitiesBetween(p, from, end, now)), p.carryMaxKcal);
     }
   } else if (p.carryMode === 'week') {
     // The earlier days of the same week share this day's maintenance.
@@ -295,16 +335,17 @@ export async function targetFor(
     const end = addDays(day < now ? day : now < start ? start : now, -1);
     const marks = await getMarks(start, end);
     const workouts = await workoutsBetween(p, start, end, marks);
+    const moved = await activitiesBetween(p, start, end, now);
     const baseKcal = new Map<string, number>();
     for (let d = start; d <= end; d = addDays(d, 1)) {
-      baseKcal.set(d, dailyTarget(bodyOf(p, weightOn(d, ws, p.weightKg)!), settingsOf(p), { base, workout: workouts.get(d) ?? null, day: d }).kcal);
+      baseKcal.set(d, dailyTarget(bodyOf(p, weightOn(d, ws, p.weightKg)!), settingsOf(p), { base, workout: workouts.get(d) ?? null, activities: moved.get(d), day: d }).kcal);
     }
     carry = carryFrom(day, now, baseKcal, eatenOf(await intakeByDay(start, end), marks), p.carryMaxKcal);
   }
-  const target = dailyTarget(bodyOf(p, kg), settingsOf(p), { base, workout, day, carry });
+  const target = dailyTarget(bodyOf(p, kg), settingsOf(p), { base, workout, activities, day, carry });
   const shown = (await listMeals(lang)).filter((m) => !m.hidden).map((m) => m.id);
   const meals = mealTargets(target, p.mealShares, shown);
-  return { day, target: targetView(target, workout, lang), missing, mark, adaptive: adaptiveView(maintenance, lang), meals };
+  return { day, target: targetView(target, workout, activities, lang), missing, mark, adaptive: adaptiveView(maintenance, lang), meals };
 }
 
 // ---------- Days and progress ----------
@@ -348,6 +389,7 @@ export async function daySummaries(from: string, to: string): Promise<{ days: Da
   const marks = await getMarks(start, to);
   const canTarget = p !== null && missingFields(p, ws.length > 0).length === 0;
   const workouts = p ? await workoutsBetween(p, start, to, marks) : new Map<string, Workout>();
+  const activities = p ? await activitiesBetween(p, start, to, now) : new Map<string, Activity[]>();
   const history = await all<History>('SELECT week_start, base_kcal, formula_kcal, adaptive_kcal FROM tdee_history ORDER BY week_start');
   if (canTarget) {
     const current = await currentMaintenance(p!, now, ws);
@@ -370,12 +412,12 @@ export async function daySummaries(from: string, to: string): Promise<{ days: Da
   if (canTarget) {
     for (let d = start; d <= to; d = addDays(d, 1)) {
       const kg = weightOn(d, ws, p!.weightKg);
-      if (kg) own.set(d, dailyTarget(bodyOf(p!, kg), settingsOf(p!), { base: baseFor(d), workout: workouts.get(d) ?? null, day: d }));
+      if (kg) own.set(d, dailyTarget(bodyOf(p!, kg), settingsOf(p!), { base: baseFor(d), workout: workouts.get(d) ?? null, activities: activities.get(d), day: d }));
     }
   }
   const ownKcal = new Map([...own].map(([d, t]) => [d, t.kcal]));
   const eaten = eatenOf(intake, marks);
-  const withCarry = canTarget ? kcalWithCarry(p!, ws, baseFor, workouts) : null;
+  const withCarry = canTarget ? kcalWithCarry(p!, ws, baseFor, workouts, activities) : null;
 
   const days: DaySummary[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) {
@@ -387,7 +429,7 @@ export async function daySummaries(from: string, to: string): Promise<{ days: Da
     let target: Target | null = base;
     if (base && p!.carryMode !== 'off') {
       const carry = p!.carryMode === 'week' ? carryFrom(d, now, ownKcal, eaten, p!.carryMaxKcal) : nextDayCarry(d, now, eaten, withCarry!, p!.carryMaxKcal);
-      if (carry && carry.perDay !== 0) target = dailyTarget(bodyOf(p!, kg!), settingsOf(p!), { base: baseFor(d), workout: w, day: d, carry });
+      if (carry && carry.perDay !== 0) target = dailyTarget(bodyOf(p!, kg!), settingsOf(p!), { base: baseFor(d), workout: w, activities: activities.get(d), day: d, carry });
     }
     days.push({
       date: d,
@@ -406,6 +448,20 @@ export async function daySummaries(from: string, to: string): Promise<{ days: Da
     });
   }
   return { days, history, weights: ws, now };
+}
+
+/** The last 14 days before today: how many are complete, and their average protein per kg and energy balance. */
+export async function lastTwoWeeks(now: string): Promise<{ completeDays: number; proteinGPerKg: number | null; energyBalance: number | null }> {
+  const { days } = await daySummaries(addDays(now, -14), addDays(now, -1));
+  const complete = days.filter((d) => d.logged && d.complete && d.maintenanceKcal !== null);
+  const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+  const protein = avg(complete.filter((d) => d.weightKg).map((d) => d.proteinG / d.weightKg!));
+  const balance = avg(complete.map((d) => d.kcal - d.maintenanceKcal!));
+  return {
+    completeDays: complete.length,
+    proteinGPerKg: protein === null ? null : Math.round(protein * 100) / 100,
+    energyBalance: balance === null ? null : Math.round(balance),
+  };
 }
 
 /** Intake against target per day and week, weight with its trend, the maintenance per week. */

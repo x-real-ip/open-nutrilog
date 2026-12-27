@@ -281,6 +281,11 @@ const migrations: string[] = [
     END IF;
   END $$;
   `,
+  // 12: whether a week's maintenance leaves out other activities (cycling), because they are added on their own days.
+  // For the weeks so far they were part of it, so those days keep the target they had.
+  `
+  ALTER TABLE tdee_history ADD COLUMN IF NOT EXISTS activities_counted boolean NOT NULL DEFAULT false;
+  `,
 ];
 
 let pool: pg.Pool | null = null;

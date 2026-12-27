@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { macroGrams } from '@shared/nutrition.ts';
 import type { DayTarget, Language, MacroSplit, Meal, Phase, PicnicStatus, Profile, ProfileLimits, Range, Sex, TargetResponse } from '@shared/types.ts';
@@ -810,7 +810,34 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
             </>
           }
         />
-        <StrengthStatus />
+        <StrengthStatus>
+          <label className="row" style={{ gap: 12 }}>
+            <input type="checkbox" checked={p.countActivities} onChange={(e) => set('countActivities', e.target.checked)} />
+            <span>{t('Count cycling, running and other activities too', 'Tel fietsen, hardlopen en andere activiteiten ook mee')}</span>
+          </label>
+          <Help
+            hint={t(
+              'What you log in Open Strength adds its energy to that day’s target. Walks and steps don’t: they are in your activity outside training.',
+              'Wat je in Open Strength logt, komt met zijn energie bij het doel van die dag. Wandelen en stappen niet: die zitten in je activiteit buiten training.',
+            )}
+            more={
+              <>
+                <p>
+                  {t(
+                    'It counts as (MET − 1) × your weight × hours, with the MET from Open Strength and the share above. 40 minutes of cycling to work (MET 6.8) at 80 kg is 309 kcal.',
+                    'Het telt als (MET − 1) × je gewicht × uren, met de MET uit Open Strength en het percentage hierboven. 40 minuten naar je werk fietsen (MET 6,8) is bij 80 kg 309 kcal.',
+                  )}
+                </p>
+                <p>
+                  {t(
+                    'So leave cycling and sports out of the factor for activity outside training. Your own maintenance, worked out from your data, leaves them out by itself, so nothing is counted twice. Days before this week keep the target they had.',
+                    'Laat fietsen en sport dus buiten de factor voor activiteit buiten training. Je eigen onderhoud, berekend uit je gegevens, laat ze er vanzelf uit, dus niets telt dubbel. Dagen vóór deze week houden het doel dat ze hadden.',
+                  )}
+                </p>
+              </>
+            }
+          />
+        </StrengthStatus>
       </section>
 
       {/* Your goal: the phase, its pace, or your own target, and how far below the BMR it may go. */}
@@ -1412,7 +1439,7 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
  * The link with Open Strength, shown with training: its status. Data goes one way: your weigh-ins and nutrition go
  * there, only your workouts come here. Loaded after the page, never blocking it.
  */
-function StrengthStatus() {
+function StrengthStatus({ children }: { children: ReactNode }) {
   const { data } = useLoad(() => api.linkedStrength().catch(() => null));
   if (!data) return null;
   return (
@@ -1428,12 +1455,13 @@ function StrengthStatus() {
       {data.status !== 'off' && (
         <div className="faint">
           {t(
-            'Your weight and nutrition go from here to Open Strength; only your workouts come back. Weigh yourself here.',
-            'Je gewicht en voeding gaan van hier naar Open Strength; alleen je trainingen komen terug. Weeg je hier.',
+            'Your weight and nutrition go from here to Open Strength; your workouts, other activities and strength trend come back. Weigh yourself here.',
+            'Je gewicht en voeding gaan van hier naar Open Strength; je trainingen, andere activiteiten en krachtverloop komen terug. Weeg je hier.',
           )}
         </div>
       )}
       {data.pendingWeights > 0 && <div className="faint">{t(`${data.pendingWeights} weigh-ins waiting to be sent.`, `${data.pendingWeights} wegingen wachten om verstuurd te worden.`)}</div>}
+      {data.status !== 'off' && children}
     </div>
   );
 }

@@ -140,10 +140,16 @@ approach and adapt it. There is no shared package between the two repos; copying
 - `/api/integration/v1/*` accepts only a bearer token (constant-time compare) and answers 404 when no token is
   configured. A session cookie is not enough.
 - Calls to Open Strength go through `services/strength.ts` only: 2 s timeout, 60 s cache, 15 s pause after a failure,
-  never throwing. Its workouts reach the target engine through `setWorkoutSource()`, nowhere else.
-- Data goes one way, from here to Open Strength: weigh-ins are sent there (`integration_outbox` while it is down) and
-  it reads the nutrition phase; `/api/integration/v1/*` is read only. The only thing read from Open Strength is its
-  workouts (training days); never its weigh-ins or profile. Don't add calls that bring other data here.
+  never throwing. Its workouts reach the target engine through `setWorkoutSource()` and its other activities through
+  `setActivitySource()`, nowhere else.
+- Weigh-ins are sent to Open Strength (`integration_outbox` while it is down) and it reads the nutrition phase and the
+  day; `/api/integration/v1/*` is read only. Read from Open Strength: workouts (training days), other activities (their
+  energy) and the strength trend (pace advice); never its weigh-ins, profile or steps. Don't add calls that bring other
+  data here. An older Open Strength without a route (404) counts as not sharing it.
+- Activities are never counted twice: `tdee_history.activities_counted` says whether a week's maintenance leaves them
+  out, and only in those weeks they are added to their days. Walks and steps are in the activity factor, so they stay out.
+- The pace advice (`paceAdvice` in `targets.ts`, `services/paceAdvice.ts`) only suggests: the user confirms it, and an
+  answer keeps it quiet for three weeks.
 
 ## Checks before a PR
 
