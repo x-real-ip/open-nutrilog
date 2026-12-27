@@ -384,6 +384,29 @@ export interface ProgressResponse {
   tdee: { weekStart: string; baseKcal: number; formulaKcal: number; adaptiveKcal: number | null }[];
 }
 
+/** Eaten against burned, added up over all days ticked as complete. */
+export interface BalanceResponse {
+  /** The profile lacks what is needed to know what a day burns. */
+  missing: boolean;
+  /** null without a complete day. */
+  total: {
+    days: number;
+    /** The first day that counts. */
+    from: string;
+    eatenKcal: number;
+    burnedKcal: number;
+    /** Eaten minus burned: below 0 is less eaten than burned. */
+    balanceKcal: number;
+    /** The balance in body weight, at 7700 kcal per kg. */
+    weightKg: number;
+    /** Each full 7700 kcal (≈ 1 kg) in the direction the balance is now, with the day the total got there. */
+    steps: { kcal: number; date: string }[];
+    toNextKcal: number;
+  } | null;
+  /** Open Strength can't be reached, so its training is missing from what was burned. */
+  trainingUnknown: boolean;
+}
+
 /** A fast: running while `endedAt` is null. Times are instants (ISO). */
 export interface Fast {
   id: number;

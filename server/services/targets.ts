@@ -710,3 +710,47 @@ export function paceAdvice(
       : loc(' You already go slowly; a few weeks at maintenance helps you recover.', ' Je gaat al rustig; een paar weken op onderhoud helpt om te herstellen.');
   return { text: loc(facts.en + protein.en + what.en, facts.nl + protein.nl + what.nl), suggestion };
 }
+
+/** Everything eaten and burned over a list of complete days, and how often another 7700 kcal (≈ 1 kg) was reached. */
+export interface BalanceSum {
+  days: number;
+  from: string;
+  eatenKcal: number;
+  burnedKcal: number;
+  /** Eaten minus burned: below 0 is less eaten than burned. */
+  balanceKcal: number;
+  /** What the balance comes to in body weight (kg), at 7700 kcal per kg. */
+  weightKg: number;
+  /** Each full 7700 kcal in the direction the balance is now, with the day the total got there (and stayed). */
+  steps: { kcal: number; date: string }[];
+  /** kcal from here to the next full 7700. */
+  toNextKcal: number;
+}
+
+/** Adds up the energy balance of complete days, oldest first. null without any. */
+export function sumBalance(days: { date: string; eatenKcal: number; burnKcal: number }[]): BalanceSum | null {
+  if (!days.length) return null;
+  const eatenKcal = days.reduce((s, d) => s + d.eatenKcal, 0);
+  const burnedKcal = days.reduce((s, d) => s + d.burnKcal, 0);
+  const balanceKcal = eatenKcal - burnedKcal;
+  const direction = balanceKcal > 0 ? 1 : -1;
+  const reached: string[] = [];
+  let running = 0;
+  for (const d of days) {
+    running += d.eatenKcal - d.burnKcal;
+    const full = Math.max(0, Math.floor((direction * running) / KCAL_PER_KG));
+    // Falling back below a step takes it away; getting there again counts from that day.
+    if (reached.length > full) reached.length = full;
+    while (reached.length < full) reached.push(d.date);
+  }
+  return {
+    days: days.length,
+    from: days[0].date,
+    eatenKcal,
+    burnedKcal,
+    balanceKcal,
+    weightKg: Math.round((balanceKcal / KCAL_PER_KG) * 10) / 10 + 0, // + 0: never −0
+    steps: reached.map((date, i) => ({ kcal: direction * (i + 1) * KCAL_PER_KG, date })),
+    toNextKcal: (reached.length + 1) * KCAL_PER_KG - Math.abs(balanceKcal),
+  };
+}

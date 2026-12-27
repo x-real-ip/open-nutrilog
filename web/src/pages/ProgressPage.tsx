@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { useInfo } from '../App.tsx';
 import { api } from '../api.ts';
 import { BarChart, LineChart } from '../components/Charts.tsx';
+import { TotalBalance } from '../components/TotalBalance.tsx';
 import { ErrorState, Loading, toast, useLoad } from '../components/ui.tsx';
 import { parseNumber } from '../food.ts';
 import { addDaysTo, dateWithYear, grams, kcal, kg, num, shortDate, signed } from '../format.ts';
@@ -166,6 +167,8 @@ export default function ProgressPage() {
           </div>
         )}
       </section>
+
+      <TotalBalance />
 
       <section className="section stack" aria-label={t('Intake', 'Inname')}>
         <h2>{t('Intake', 'Inname')}</h2>

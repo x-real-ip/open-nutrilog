@@ -19,6 +19,7 @@ import {
   type Body,
   type DayIntake,
   type TargetSettings,
+  sumBalance,
 } from '../services/targets.ts';
 
 const man: Body = { sex: 'male', age: 40, heightCm: 180, weightKg: 80 };
@@ -402,4 +403,25 @@ test('pace advice: only on a cut with strength clearly falling; slower, or a bre
   assert.equal(paceAdvice(s, { ...falling, exercises: 2, down: 2 }, 2), null, 'too few exercises');
   assert.equal(paceAdvice(s, { ...falling, down: 2 }, 2), null, 'most hold up');
   assert.equal(paceAdvice(s, null, 2), null);
+});
+
+test('total balance: added up, in kg, and the day each full 7700 kcal was reached', () => {
+  const day = (i: number, balance: number) => ({ date: `2026-11-${String(i).padStart(2, '0')}`, eatenKcal: 2500 + balance, burnKcal: 2500 });
+  assert.equal(sumBalance([]), null);
+
+  const short = sumBalance([day(1, -500), day(2, 200)])!;
+  assert.deepEqual(short, { days: 2, from: '2026-11-01', eatenKcal: 4700, burnedKcal: 5000, balanceKcal: -300, weightKg: 0, steps: [], toNextKcal: 7400 });
+
+  // Exactly 7700 counts; dropping back takes the step away, and getting there again counts from that day.
+  const cut = [day(1, -2500), day(3, -2500), day(5, -2700)];
+  assert.deepEqual(sumBalance(cut)!.steps, [{ kcal: -7700, date: '2026-11-05' }]);
+  assert.equal(sumBalance(cut)!.toNextKcal, 7700);
+  assert.equal(sumBalance(cut)!.weightKg, -1);
+  assert.deepEqual(sumBalance([...cut, day(6, 1000)])!.steps, []);
+  assert.deepEqual(sumBalance([...cut, day(6, 1000), day(7, -1500)])!.steps, [{ kcal: -7700, date: '2026-11-07' }]);
+
+  // The other way round, two steps on one day.
+  const bulk = sumBalance([day(1, -1000), day(2, 16400), day(3, 500)])!;
+  assert.deepEqual(bulk.steps, [{ kcal: 7700, date: '2026-11-02' }, { kcal: 15400, date: '2026-11-02' }]);
+  assert.equal(bulk.toNextKcal, 7200);
 });

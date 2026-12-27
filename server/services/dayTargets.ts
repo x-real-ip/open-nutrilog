@@ -1,13 +1,13 @@
 // Connects the target engine (targets.ts, pure) to your data: profile, weigh-ins, day marks, the diary and the
 // weekly maintenance estimate. Nothing here decides a number on its own; it only gathers the inputs.
 import { z } from 'zod';
-import type { AdaptiveView, DayMark, DayTarget, Profile, ProgressResponse, TargetResponse } from '../../shared/types.ts';
+import type { AdaptiveView, BalanceResponse, DayMark, DayTarget, Profile, ProgressResponse, TargetResponse } from '../../shared/types.ts';
 import { all, getPool, one, run, type Queryable } from '../db.ts';
 import { langOf, pick, type Lang } from '../i18n.ts';
 import { addDays, daySchema, daysBetween, today } from './days.ts';
 import { getProfile, timeZoneOf } from './profile.ts';
 import { listMeals } from './meals.ts';
-import { activityEnergy, adaptiveTdee, bmr, carryNextDay, carryOver, dailyTarget, ewma, mealTargets, workoutEnergy, type Activity, type Carry, type CarryDay, type AdaptiveResult, type Body, type Target, type TargetSettings, type Workout } from './targets.ts';
+import { activityEnergy, adaptiveTdee, bmr, carryNextDay, carryOver, dailyTarget, ewma, mealTargets, sumBalance, workoutEnergy, type Activity, type Carry, type CarryDay, type AdaptiveResult, type Body, type Target, type TargetSettings, type Workout } from './targets.ts';
 
 /** Monday of the week a day is in. */
 export function weekStart(day: string): string {
@@ -379,12 +379,14 @@ interface History {
 }
 
 /** Days from `from` to `to` with intake and target. Also returns the weekly maintenance history (this week fresh). */
-export async function daySummaries(from: string, to: string): Promise<{ days: DaySummary[]; history: History[]; weights: { date: string; kg: number }[]; now: string }> {
+export async function daySummaries(from: string, to: string, opts: { carry?: boolean } = {}): Promise<{ days: DaySummary[]; history: History[]; weights: { date: string; kg: number }[]; now: string }> {
   const p = await getProfile();
   const now = today(timeZoneOf(p));
   const ws = await weighIns();
+  // Without `carry` the targets leave out making up for other days: less work over a long time.
+  const carryMode = opts.carry === false ? 'off' : (p?.carryMode ?? 'off');
   // The weekly average needs the days of the first week before `from` too, the next day a chain's days.
-  const start = p?.carryMode === 'week' ? weekStart(from) : p?.carryMode === 'day' ? addDays(from, -CARRY_CHAIN_DAYS) : from;
+  const start = carryMode === 'week' ? weekStart(from) : carryMode === 'day' ? addDays(from, -CARRY_CHAIN_DAYS) : from;
   const intake = await intakeByDay(start, to);
   const marks = await getMarks(start, to);
   const canTarget = p !== null && missingFields(p, ws.length > 0).length === 0;
@@ -427,8 +429,8 @@ export async function daySummaries(from: string, to: string): Promise<{ days: Da
     const kg = p ? weightOn(d, ws, p.weightKg) : null;
     const base = own.get(d) ?? null;
     let target: Target | null = base;
-    if (base && p!.carryMode !== 'off') {
-      const carry = p!.carryMode === 'week' ? carryFrom(d, now, ownKcal, eaten, p!.carryMaxKcal) : nextDayCarry(d, now, eaten, withCarry!, p!.carryMaxKcal);
+    if (base && carryMode !== 'off') {
+      const carry = carryMode === 'week' ? carryFrom(d, now, ownKcal, eaten, p!.carryMaxKcal) : nextDayCarry(d, now, eaten, withCarry!, p!.carryMaxKcal);
       if (carry && carry.perDay !== 0) target = dailyTarget(bodyOf(p!, kg!), settingsOf(p!), { base: baseFor(d), workout: w, activities: activities.get(d), day: d, carry });
     }
     days.push({
@@ -448,6 +450,30 @@ export async function daySummaries(from: string, to: string): Promise<{ days: Da
     });
   }
   return { days, history, weights: ws, now };
+}
+
+/**
+ * The energy balance over all days ever ticked as complete, today included once it is ticked. Added up from the days
+ * on every read, so correcting an old day is enough.
+ */
+export async function totalBalance(): Promise<BalanceResponse> {
+  const p = await getProfile();
+  const missing = missingFields(p, (await weighIns()).length > 0).length > 0;
+  const now = today(timeZoneOf(p));
+  const first = await one<{ day: string | null }>(
+    'SELECT min(m.day) AS day FROM day_marks m WHERE m.complete AND m.day <= $1 AND EXISTS (SELECT 1 FROM diary_entries e WHERE e.day = m.day)',
+    [now],
+  );
+  if (missing || !first?.day) return { missing, total: null, trainingUnknown: false };
+  const { days } = await daySummaries(first.day, now, { carry: false });
+  const counted = days.filter((d) => d.logged && d.complete && d.maintenanceKcal !== null);
+  // Open Strength is down: its training and activities are missing from what was burned.
+  const link = await linkedActivities(first.day, now).catch(() => NO_ACTIVITIES);
+  return {
+    missing,
+    total: sumBalance(counted.map((d) => ({ date: d.date, eatenKcal: d.kcal, burnKcal: d.maintenanceKcal! }))),
+    trainingUnknown: link.status === 'down',
+  };
 }
 
 /** The last 14 days before today: how many are complete, and their average protein per kg and energy balance. */

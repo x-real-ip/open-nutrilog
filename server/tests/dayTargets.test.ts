@@ -227,6 +227,40 @@ test('adaptive maintenance after 28 days of stable weight on 2600 kcal, at most 
   assert.equal(r.target.kcal, 1982);
 });
 
+test('total balance: every day ticked as complete, however long ago, against what it burned', async () => {
+  assert.deepEqual((await call('GET', '/api/balance')).body, { missing: true, total: null, trainingUnknown: false });
+  await call('PUT', '/api/profile', { ...spec, carryMode: 'day' });
+  assert.deepEqual((await call('GET', '/api/balance')).body, { missing: false, total: null, trainingUnknown: false });
+
+  // Maintenance is 2422 for this person: 1422 less on each of six days, spread over more than a year.
+  const days = [400, 300, 200, 100, 50, 2].map((n) => addDays(today, -n));
+  for (const d of days) await eat(d, 1000);
+  await eat(addDays(today, -1), 9000, 100, 'x', false); // logged, not ticked
+  await call('PUT', `/api/days/${addDays(today, -3)}/mark`, { complete: true }); // ticked, nothing logged
+  await eat(addDays(today, 1), 5000); // still to come
+  const total = async () => (await call('GET', '/api/balance')).body.total;
+  assert.deepEqual(await total(), {
+    days: 6,
+    from: days[0],
+    eatenKcal: 6000,
+    burnedKcal: 6 * 2422,
+    balanceKcal: -8532,
+    weightKg: -1.1,
+    steps: [{ kcal: -7700, date: days[5] }],
+    toNextKcal: 15400 - 8532,
+  });
+
+  // Today counts once it is ticked; taking a tick away takes the day out again. Training counts as burned.
+  await eat(today, 2422);
+  assert.equal((await total()).days, 7);
+  assert.equal((await total()).balanceKcal, -8532);
+  await call('PUT', `/api/days/${today}/mark`, { training: true });
+  assert.equal((await total()).balanceKcal, -8772);
+  await call('PUT', `/api/days/${days[0]}/mark`, { complete: false });
+  assert.equal((await total()).days, 6);
+  assert.deepEqual((await total()).steps, []);
+});
+
 test('progress: intake against target per day and week, weight trend, averages', async () => {
   await call('PUT', '/api/profile', spec);
   for (let i = 1; i <= 10; i++) {
