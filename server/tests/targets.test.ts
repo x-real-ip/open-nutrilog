@@ -57,6 +57,17 @@ test('macros: protein per kg, fat at least 25 %, carbs the rest', () => {
   assert.equal(proteinPerKg({ phase: 'cut', proteinGPerKg: 1.6 }), 1.6, 'your own setting wins');
 });
 
+test('an own split in %: grams of the whole day, also on a training day', () => {
+  const own = { ...cut, macroSplit: { protein: 30, carbs: 45, fat: 25 } };
+  const rest = dailyTarget(man, own);
+  assert.deepEqual([rest.kcal, rest.proteinG, rest.carbsG, rest.fatG], [1982, 149, 223, 55], '30 % of 1982 / 4, 45 % / 4, 25 % / 9');
+  const training = dailyTarget(man, own, { workout: { minutes: 45, source: 'finished' } });
+  assert.deepEqual([training.kcal, training.proteinG, training.carbsG, training.fatG], [2222, 167, 250, 62], 'the split stays the same, whatever carb cycling says');
+  assert.deepEqual(rest.steps.slice(-3).map((s) => s.id), ['protein', 'fat', 'carbs']);
+  assert.equal(rest.steps.at(-3)!.text.nl, 'Eiwit: 30 % van 1982 kcal (je eigen verhouding) = 149 g, 1,9 g per kg.');
+  assert.equal(dailyTarget(man, { ...cut, macroSplit: null }).proteinG, 160, 'off: protein per kg');
+});
+
 test('without carb cycling the training energy is shared over carbs and fat', () => {
   const t = dailyTarget(man, { ...cut, carbCycling: false }, { workout: { minutes: 45, source: 'finished' } });
   const rest = dailyTarget(man, cut);

@@ -17,6 +17,7 @@ export const PROFILE_LIMITS: ProfileLimits = {
   ratePctPerWeek: { min: 0, max: Math.max(MAX_RATE.cut, MAX_RATE.bulk) },
   ratePctPerWeekByPhase: { cut: MAX_RATE.cut, maintain: MAX_RATE.maintain, bulk: MAX_RATE.bulk },
   proteinGPerKg: { min: 0.8, max: 3 },
+  macroPct: { min: 0, max: 100 },
   metStrength: { min: 2, max: 10 },
   trainingMinutes: { min: 10, max: 180 },
   workoutEnergyShare: { min: 0, max: 100 },
@@ -29,6 +30,8 @@ export const PROFILE_LIMITS: ProfileLimits = {
 const L = PROFILE_LIMITS;
 
 const clockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+
+const macroPct = z.number().int().min(L.macroPct.min).max(L.macroPct.max);
 
 const fields = z.object({
   name: z.string().trim().max(60).default(''),
@@ -47,6 +50,12 @@ const fields = z.object({
   phase: z.enum(['cut', 'maintain', 'bulk']).default('maintain'),
   ratePctPerWeek: z.number().min(L.ratePctPerWeek.min).max(L.ratePctPerWeek.max).default(0.5),
   proteinGPerKg: z.number().min(L.proteinGPerKg.min).max(L.proteinGPerKg.max).nullable().default(null),
+  /** An own split of the day's energy in %, instead of protein per kg; null is off. */
+  macroSplit: z
+    .object({ protein: macroPct, carbs: macroPct, fat: macroPct })
+    .nullable()
+    .default(null)
+    .refine((m) => !m || m.protein + m.carbs + m.fat === 100, 'macros must add up to 100 %'),
   carbCycling: z.boolean().default(true),
   metStrength: z.number().min(L.metStrength.min).max(L.metStrength.max).default(DEFAULT_MET),
   trainingMinutes: z.number().int().min(L.trainingMinutes.min).max(L.trainingMinutes.max).default(60),

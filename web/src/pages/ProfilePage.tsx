@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { Language, Meal, Phase, PicnicStatus, Profile, ProfileLimits, Sex, TargetResponse } from '@shared/types.ts';
+import { macroGrams } from '@shared/nutrition.ts';
+import type { DayTarget, Language, MacroSplit, Meal, Phase, PicnicStatus, Profile, ProfileLimits, Range, Sex, TargetResponse } from '@shared/types.ts';
 import { api } from '../api.ts';
 import { useInfo, useRefreshInfo, useSetLanguage } from '../App.tsx';
 import { Help, outOfRange, SettingNumber } from '../components/SettingField.tsx';
@@ -48,6 +49,9 @@ const CARRY_MODES = (): { value: Profile['carryMode']; label: string; sub: strin
 /** +240, −755. */
 const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}`;
 
+/** The split added up; NaN while a field is empty. */
+const splitTotal = (m: MacroSplit) => m.protein + m.carbs + m.fat;
+
 /** The numbers of the form that are out of range (or empty where needed), by name, for the save check. */
 function invalidSettings(p: ProfileInput, limits: ProfileLimits): string[] {
   const checks: [boolean, string][] = [
@@ -56,7 +60,8 @@ function invalidSettings(p: ProfileInput, limits: ProfileLimits): string[] {
     [p.weightKg !== null && outOfRange(p.weightKg, limits.weightKg), t('weight', 'gewicht')],
     [outOfRange(p.neat, limits.neat), t('activity outside training', 'activiteit buiten training')],
     [p.phase !== 'maintain' && outOfRange(p.ratePctPerWeek, { min: limits.ratePctPerWeek.min, max: limits.ratePctPerWeekByPhase[p.phase] }), t('pace', 'tempo')],
-    [p.proteinGPerKg !== null && outOfRange(p.proteinGPerKg, limits.proteinGPerKg), t('protein per kg', 'eiwit per kg')],
+    [p.macroSplit === null && p.proteinGPerKg !== null && outOfRange(p.proteinGPerKg, limits.proteinGPerKg), t('protein per kg', 'eiwit per kg')],
+    [p.macroSplit !== null && (splitTotal(p.macroSplit) !== 100 || Object.values(p.macroSplit).some((v) => outOfRange(v, limits.macroPct))), t('macros in %', 'macro’s in %')],
     [outOfRange(p.trainingMinutes, limits.trainingMinutes), t('training length', 'trainingsduur')],
     [outOfRange(p.metStrength, limits.metStrength), t('intensity', 'intensiteit')],
     [outOfRange(p.workoutEnergyShare, limits.workoutEnergyShare), t('training energy', 'trainingsenergie')],
@@ -99,6 +104,84 @@ function NumberField({ label, value, onChange, suffix, digits = 1 }: { label: st
         }}
       />
     </label>
+  );
+}
+
+/** Your own macro split: a % per macro with the grams it gives today, as you type. Has to add up to 100 %. */
+function MacroSplitFields({
+  value,
+  onChange,
+  range,
+  target,
+  weightKg,
+}: {
+  value: MacroSplit;
+  onChange: (m: MacroSplit) => void;
+  range: Range;
+  target: DayTarget | null;
+  weightKg: number | null;
+}) {
+  const names: Record<keyof MacroSplit, string> = { protein: t('Protein', 'Eiwit'), carbs: t('Carbohydrates', 'Koolhydraten'), fat: t('Fat', 'Vet') };
+  const total = splitTotal(value);
+  const rest = 100 - value.protein - value.fat;
+  const today = target && macroGrams(target.kcal, value);
+  const restDay = target && target.workoutKcal > 0 ? macroGrams(target.restKcal, value) : null;
+  return (
+    <>
+      <div className="grid-3">
+        {(Object.keys(names) as (keyof MacroSplit)[]).map((k) => (
+          <div key={k} className="stack" style={{ gap: 4 }}>
+            <NumberField label={names[k]} suffix="%" digits={0} value={Number.isNaN(value[k]) ? null : value[k]} onChange={(v) => onChange({ ...value, [k]: v === null ? NaN : Math.round(v) })} />
+            <span className="num" data-macro={k}>
+              {today && !outOfRange(value[k], range) ? `${today[k]} g` : '–'}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className={`small ${total === 100 ? 'faint' : 'error'}`} role="status">
+        {Number.isNaN(total)
+          ? t('Fill in all three; together 100 %.', 'Vul alle drie in; samen 100 %.')
+          : t(`Total ${total} %${total === 100 ? '' : ' (has to be 100 %)'}.`, `Totaal ${total} %${total === 100 ? '' : ' (moet 100 % zijn)'}.`)}{' '}
+        {total !== 100 && rest >= 0 && rest <= 100 && (
+          <button type="button" className="link-btn small" onClick={() => onChange({ ...value, carbs: rest })}>
+            {t(`Make carbohydrates ${rest} %`, `Maak koolhydraten ${rest} %`)}
+          </button>
+        )}
+      </div>
+      {target && today && total === 100 && (
+        <p className="small setting-effect" style={{ margin: 0 }}>
+          {t(`Of today’s ${target.kcal} kcal.`, `Van je ${target.kcal} kcal van vandaag.`)}
+          {weightKg ? ` ${t(`Protein is then ${num(today.protein / weightKg, 1)} g per kg.`, `Eiwit is dan ${num(today.protein / weightKg, 1)} g per kg.`)}` : ''}
+          {restDay &&
+            ` ${t(
+              `On a rest day (${target.restKcal} kcal): ${restDay.protein} g protein, ${restDay.carbs} g carbohydrates, ${restDay.fat} g fat.`,
+              `Op een rustdag (${target.restKcal} kcal): ${restDay.protein} g eiwit, ${restDay.carbs} g koolhydraten, ${restDay.fat} g vet.`,
+            )}`}
+        </p>
+      )}
+      <Help
+        hint={t(
+          'The split holds on every day. The grams follow that day’s target, so a training day gets more of all three.',
+          'De verhouding geldt op elke dag. De grammen volgen het doel van die dag, dus een trainingsdag krijgt van alle drie meer.',
+        )}
+        more={
+          <>
+            <p>
+              {t(
+                'Protein and carbohydrates have 4 kcal a gram, fat has 9. So 30 % of 2000 kcal is 150 g protein, but 67 g fat.',
+                'Eiwit en koolhydraten hebben 4 kcal per gram, vet 9. Dus 30 % van 2000 kcal is 150 g eiwit, maar 67 g vet.',
+              )}
+            </p>
+            <p>
+              {t(
+                'With a low calorie target a percentage can leave you short of protein: 1.6–2.2 g per kg is the usual range for strength training. Fat is best kept above about 20 %.',
+                'Bij een laag caloriedoel kan een percentage te weinig eiwit opleveren: 1,6–2,2 g per kg is gebruikelijk bij krachttraining. Houd vet liever boven ongeveer 20 %.',
+              )}
+            </p>
+          </>
+        }
+      />
+    </>
   );
 }
 
@@ -318,6 +401,11 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
   // Today's target with the form as it is, from the server's target engine (nothing is saved). Waits until you stop
   // typing, and only asks with settings in range; the last answer wins.
   const [whatIf, setWhatIf] = useState<TargetResponse | null>(null);
+  // Kept while a setting is out of range, so the macros in % still show their grams while you type.
+  const [lastTarget, setLastTarget] = useState<DayTarget | null>(null);
+  useEffect(() => {
+    if (whatIf?.target) setLastTarget(whatIf.target);
+  }, [whatIf]);
   const formKey = JSON.stringify({ ...p, language: getLang() });
   useEffect(() => {
     if (invalid.length) {
@@ -359,6 +447,14 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
     }
   };
 
+  /** Start an own split from what the macros are now, so switching changes nothing by itself. */
+  const startSplit = () => {
+    const now = lastTarget;
+    if (!now) return set('macroSplit', { protein: 30, carbs: 45, fat: 25 });
+    const protein = Math.round((now.proteinG * 400) / now.kcal);
+    const fat = Math.round((now.fatG * 900) / now.kcal);
+    set('macroSplit', { protein, carbs: Math.max(0, 100 - protein - fat), fat: Math.min(fat, 100 - protein) });
+  };
   const sharesTotal = p.mealShares.reduce((sum, x) => sum + x.pct, 0);
   const shareOf = (mealId: number) => p.mealShares.find((x) => x.mealId === mealId)?.pct ?? null;
   const setShare = (mealId: number, pct: number | null) =>
@@ -1090,90 +1186,105 @@ function ProfileForm({ data, reload }: { data: { profile: Profile | null; defaul
         )}
       </section>
 
-      {/* Macros: protein from your weight, fat a floor, carbs the rest; extra on training days. */}
+      {/* Macros: protein from your weight, fat a floor, carbs the rest; or your own split in %. */}
       <section className="section stack" aria-label={t('Macros', 'Macro’s')}>
         <h2>{t('Macros', 'Macro’s')}</h2>
-        <p className="faint small" style={{ margin: 0 }}>
-          {t(
-            'Protein comes from your body weight, fat is at least 25 % of your calories, and carbohydrates get the rest.',
-            'Eiwit volgt uit je lichaamsgewicht, vet is minstens 25 % van je calorieën, en koolhydraten krijgen de rest.',
-          )}
-        </p>
-        <div className="field">
-          <span>{t('Protein', 'Eiwit')}</span>
-          <div className="seg">
-            <button type="button" aria-pressed={p.proteinGPerKg === null} onClick={() => set('proteinGPerKg', null)}>
-              {t('Automatic', 'Automatisch')} ({num(p.phase === 'cut' ? 2 : 1.8, 1)} g/kg)
-            </button>
-            <button type="button" aria-pressed={p.proteinGPerKg !== null} onClick={() => set('proteinGPerKg', p.proteinGPerKg ?? (p.phase === 'cut' ? 2 : 1.8))}>
-              {t('My own', 'Zelf instellen')}
-            </button>
-          </div>
-          <Help
-            hint={t(
-              'Automatic is 2.0 g per kg when losing fat (to keep your muscle) and 1.8 g otherwise.',
-              'Automatisch is 2,0 g per kg bij afvallen (om je spieren te houden) en anders 1,8 g.',
-            )}
-            more={
-            <>
-              <p>
-                {t(
-                  'Protein (4 kcal a gram) comes off your target first, then fat, and carbohydrates get what is left. It uses your weight of that day, so it follows as you lose or gain.',
-                  'Eiwit (4 kcal per gram) gaat eerst van je doel af, dan vet, en koolhydraten krijgen wat overblijft. Het gebruikt je gewicht van die dag, dus het beweegt mee als je afvalt of aankomt.',
-                )}
-              </p>
-            </>
-          }
-          />
+        <div className="seg" role="group" aria-label={t('How the macros are set', 'Hoe de macro’s worden bepaald')}>
+          <button type="button" aria-pressed={p.macroSplit === null} onClick={() => set('macroSplit', null)}>
+            {t('From my weight', 'Vanuit mijn gewicht')}
+          </button>
+          <button type="button" aria-pressed={p.macroSplit !== null} onClick={() => p.macroSplit === null && startSplit()}>
+            {t('My own split (%)', 'Eigen verhouding (%)')}
+          </button>
         </div>
-        {p.proteinGPerKg !== null && (
-          <SettingNumber
-            label={t('Protein per kg body weight', 'Eiwit per kg lichaamsgewicht')}
-            unit="g"
-            value={p.proteinGPerKg}
-            range={limits.proteinGPerKg}
-            digits={1}
-            onChange={(v) => set('proteinGPerKg', v ?? NaN)}
-            effect={p.weightKg ? t(`At ${kg(p.weightKg)} kg that is ${Math.round(p.proteinGPerKg * p.weightKg)} g a day.`, `Bij ${kg(p.weightKg)} kg is dat ${Math.round(p.proteinGPerKg * p.weightKg)} g per dag.`) : null}
-            hint={t('1.6–2.2 g per kg is the usual range for strength training.', '1,6–2,2 g per kg is gebruikelijk bij krachttraining.')}
-            more={
-            <>
-              <p>
-                {t(
-                  'More protein leaves fewer carbohydrates for the same calories. With a lot of body fat, grams per kg of body weight run high; a lower number (such as 1.6) is then usually enough.',
-                  'Meer eiwit laat minder koolhydraten over bij dezelfde calorieën. Met veel lichaamsvet komt gram per kg lichaamsgewicht hoog uit; een lager getal (zoals 1,6) is dan meestal genoeg.',
-                )}
-              </p>
-            </>
-          }
-          />
+        {p.macroSplit !== null && (
+          <MacroSplitFields value={p.macroSplit} onChange={(m) => set('macroSplit', m)} range={limits.macroPct} target={lastTarget} weightKg={p.weightKg} />
         )}
-        <label className="row" style={{ gap: 12 }}>
-          <input type="checkbox" checked={p.carbCycling} onChange={(e) => set('carbCycling', e.target.checked)} />
-          <span>{t('Extra energy on training days goes to carbohydrates', 'Extra energie op trainingsdagen gaat naar koolhydraten')}</span>
-        </label>
-        <Help
-          hint={t(
-            'On: what training adds goes to carbohydrates, the fuel for training. Off: it is shared out over fat and carbohydrates like the rest of the day.',
-            'Aan: wat training toevoegt, gaat naar koolhydraten, de brandstof voor training. Uit: het wordt over vet en koolhydraten verdeeld zoals de rest van de dag.',
-          )}
-          more={
+        {p.macroSplit === null && (
           <>
-            <p>
+            <p className="faint small" style={{ margin: 0 }}>
               {t(
-                'Example, a workout of 240 kcal: on, 60 g carbohydrates extra; off, 7 g fat and 45 g carbohydrates extra (a quarter fat, the rest carbohydrates).',
-                'Voorbeeld, een training van 240 kcal: aan, 60 g koolhydraten extra; uit, 7 g vet en 45 g koolhydraten extra (een kwart vet, de rest koolhydraten).',
+                'Protein comes from your body weight, fat is at least 25 % of your calories, and carbohydrates get the rest.',
+                'Eiwit volgt uit je lichaamsgewicht, vet is minstens 25 % van je calorieën, en koolhydraten krijgen de rest.',
               )}
             </p>
-            <p>
-              {t(
-                'Fat (9 kcal a gram) is at least 25 % of your rest-day calories, enough for your hormones; protein stays the same on every day.',
-                'Vet (9 kcal per gram) is minstens 25 % van je calorieën op een rustdag, genoeg voor je hormonen; eiwit is elke dag hetzelfde.',
+            <div className="field">
+              <span>{t('Protein', 'Eiwit')}</span>
+              <div className="seg">
+                <button type="button" aria-pressed={p.proteinGPerKg === null} onClick={() => set('proteinGPerKg', null)}>
+                  {t('Automatic', 'Automatisch')} ({num(p.phase === 'cut' ? 2 : 1.8, 1)} g/kg)
+                </button>
+                <button type="button" aria-pressed={p.proteinGPerKg !== null} onClick={() => set('proteinGPerKg', p.proteinGPerKg ?? (p.phase === 'cut' ? 2 : 1.8))}>
+                  {t('My own', 'Zelf instellen')}
+                </button>
+              </div>
+              <Help
+                hint={t(
+                  'Automatic is 2.0 g per kg when losing fat (to keep your muscle) and 1.8 g otherwise.',
+                  'Automatisch is 2,0 g per kg bij afvallen (om je spieren te houden) en anders 1,8 g.',
+                )}
+                more={
+                <>
+                  <p>
+                    {t(
+                      'Protein (4 kcal a gram) comes off your target first, then fat, and carbohydrates get what is left. It uses your weight of that day, so it follows as you lose or gain.',
+                      'Eiwit (4 kcal per gram) gaat eerst van je doel af, dan vet, en koolhydraten krijgen wat overblijft. Het gebruikt je gewicht van die dag, dus het beweegt mee als je afvalt of aankomt.',
+                    )}
+                  </p>
+                </>
+              }
+              />
+            </div>
+            {p.proteinGPerKg !== null && (
+              <SettingNumber
+                label={t('Protein per kg body weight', 'Eiwit per kg lichaamsgewicht')}
+                unit="g"
+                value={p.proteinGPerKg}
+                range={limits.proteinGPerKg}
+                digits={1}
+                onChange={(v) => set('proteinGPerKg', v ?? NaN)}
+                effect={p.weightKg ? t(`At ${kg(p.weightKg)} kg that is ${Math.round(p.proteinGPerKg * p.weightKg)} g a day.`, `Bij ${kg(p.weightKg)} kg is dat ${Math.round(p.proteinGPerKg * p.weightKg)} g per dag.`) : null}
+                hint={t('1.6–2.2 g per kg is the usual range for strength training.', '1,6–2,2 g per kg is gebruikelijk bij krachttraining.')}
+                more={
+                <>
+                  <p>
+                    {t(
+                      'More protein leaves fewer carbohydrates for the same calories. With a lot of body fat, grams per kg of body weight run high; a lower number (such as 1.6) is then usually enough.',
+                      'Meer eiwit laat minder koolhydraten over bij dezelfde calorieën. Met veel lichaamsvet komt gram per kg lichaamsgewicht hoog uit; een lager getal (zoals 1,6) is dan meestal genoeg.',
+                    )}
+                  </p>
+                </>
+              }
+              />
+            )}
+            <label className="row" style={{ gap: 12 }}>
+              <input type="checkbox" checked={p.carbCycling} onChange={(e) => set('carbCycling', e.target.checked)} />
+              <span>{t('Extra energy on training days goes to carbohydrates', 'Extra energie op trainingsdagen gaat naar koolhydraten')}</span>
+            </label>
+            <Help
+              hint={t(
+                'On: what training adds goes to carbohydrates, the fuel for training. Off: it is shared out over fat and carbohydrates like the rest of the day.',
+                'Aan: wat training toevoegt, gaat naar koolhydraten, de brandstof voor training. Uit: het wordt over vet en koolhydraten verdeeld zoals de rest van de dag.',
               )}
-            </p>
+              more={
+              <>
+                <p>
+                  {t(
+                    'Example, a workout of 240 kcal: on, 60 g carbohydrates extra; off, 7 g fat and 45 g carbohydrates extra (a quarter fat, the rest carbohydrates).',
+                    'Voorbeeld, een training van 240 kcal: aan, 60 g koolhydraten extra; uit, 7 g vet en 45 g koolhydraten extra (een kwart vet, de rest koolhydraten).',
+                  )}
+                </p>
+                <p>
+                  {t(
+                    'Fat (9 kcal a gram) is at least 25 % of your rest-day calories, enough for your hormones; protein stays the same on every day.',
+                    'Vet (9 kcal per gram) is minstens 25 % van je calorieën op een rustdag, genoeg voor je hormonen; eiwit is elke dag hetzelfde.',
+                  )}
+                </p>
+              </>
+              }
+            />
           </>
-          }
-        />
+        )}
       </section>
 
       {/* The diary: its meals, a target per meal, reminders and fasting. */}

@@ -68,3 +68,9 @@ export function round(n: number, digits: number): number {
 export function kcalFromMacros(n: Pick<Nutrients, 'protein' | 'carbs' | 'fat' | 'fibre'>): number {
   return (n.protein ?? 0) * 4 + (n.carbs ?? 0) * 4 + (n.fat ?? 0) * 9 + (n.fibre ?? 0) * 2;
 }
+
+/** Grams per macro for a split of the energy in % (4 kcal a gram for protein and carbohydrates, 9 for fat). */
+export function macroGrams(kcal: number, split: { protein: number; carbs: number; fat: number }): { protein: number; carbs: number; fat: number } {
+  const g = (pct: number, kcalPerG: number) => Math.round((kcal * pct) / 100 / kcalPerG);
+  return { protein: g(split.protein, 4), carbs: g(split.carbs, 4), fat: g(split.fat, 9) };
+}

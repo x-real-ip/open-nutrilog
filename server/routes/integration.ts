@@ -44,7 +44,11 @@ export async function integrationRoutes(app: FastifyInstance) {
     if (!p || missingFields(p, weights.length > 0).length) return null;
     const now = today(timeZoneOf(p));
     const maintenance = await currentMaintenance(p, now);
-    const { days } = await daySummaries(addDays(now, -14), addDays(now, -1));
+    const summaries = (await daySummaries(addDays(now, -14), now)).days;
+    const days = summaries.filter((d) => d.date < now);
+    // An own split has no protein per kg of its own: it follows from today's target.
+    const current = summaries.find((d) => d.date === now);
+    const splitPerKg = p.macroSplit && current?.targetProteinG != null && current.weightKg ? Math.round((current.targetProteinG / current.weightKg) * 100) / 100 : null;
     const complete = days.filter((d) => d.logged && d.complete && d.maintenanceKcal !== null);
     const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
     const balance = avg(complete.map((d) => d.kcal - d.maintenanceKcal!));
@@ -53,7 +57,7 @@ export async function integrationRoutes(app: FastifyInstance) {
       phase: p.phase,
       ratePctPerWeek: p.phase === 'maintain' ? 0 : p.ratePctPerWeek,
       estimatedTdee: maintenance.base,
-      proteinGPerKg: proteinPerKg(p),
+      proteinGPerKg: splitPerKg ?? proteinPerKg(p),
       avgProteinGPerKg14d: protein === null ? null : Math.round(protein * 100) / 100,
       avgEnergyBalance14d: balance === null ? null : Math.round(balance),
       loggedDays14d: complete.length,
