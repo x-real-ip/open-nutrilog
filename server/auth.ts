@@ -174,6 +174,7 @@ export function loginAllowed(ip: string): boolean {
   return !a || a.until < Date.now() || a.count < 5;
 }
 export function recordFailure(ip: string) {
+  for (const [key, old] of attempts) if (old.until < Date.now()) attempts.delete(key);
   const a = attempts.get(ip);
   const fresh = !a || a.until < Date.now();
   attempts.set(ip, { count: fresh ? 1 : a.count + 1, until: Date.now() + 15 * 60_000 });

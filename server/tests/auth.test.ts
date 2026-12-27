@@ -61,6 +61,19 @@ test('password: login sets a session cookie; wrong password and changed password
   assert.equal((await get('/api/profile', { cookie: `nutrilog_session=${cookie.value.replace(/.$/, 'x')}` })).statusCode, 401);
 });
 
+test('password guessing is slowed down per address the proxy saw; a made-up X-Forwarded-For does not help', async () => {
+  config.auth.mode = 'password';
+  config.auth.password = 'hunter2';
+  const login = (password: string, forwarded: string) =>
+    app.inject({ method: 'POST', url: '/api/auth/login', payload: { password }, headers: { 'x-forwarded-for': forwarded, 'x-forwarded-proto': 'https' } });
+  let status = 0;
+  for (let i = 0; i < 30 && status !== 429; i++) status = (await login('nope', `198.51.100.${i}, 203.0.113.7`)).statusCode;
+  assert.equal(status, 429);
+  const other = await login('hunter2', '203.0.113.8');
+  assert.equal(other.statusCode, 200, 'someone else can still sign in');
+  assert.equal(other.cookies[0]!.secure, true, 'the proxy says it is https');
+});
+
 test('an encoded URL needs a session or token just like the plain one', async () => {
   config.auth.mode = 'password';
   config.auth.password = 'hunter2';

@@ -52,6 +52,7 @@ const { buildApp } = await import('../app.ts');
 const { parseNevoFile, pickNevoEntry, versionFromName, nevoNumber } = await import('../services/nevo.ts');
 const { readZip } = await import('../services/zip.ts');
 const { importOffDump } = await import('../services/offDump.ts');
+const { upsertOffProducts } = await import('../services/products.ts');
 const { searchLimiter } = await import('../services/off.ts');
 const { recipeValues } = await import('../services/recipes.ts');
 
@@ -167,6 +168,13 @@ test('NEVO parser: other delimiters and decimal points, a zip, versions, and ref
     () => parseNevoFile(makeZip([{ name: 'NEVO.csv', data: nevoCsv, deflate: true, claimedSize: 200 * 1024 * 1024 }]), 'x.zip'),
     /too large to be the NEVO table/,
   );
+
+  // A damaged download is told apart from a server fault: cut off, or with a hole in the data.
+  const good = makeZip([{ name: 'NEVO.csv', data: nevoCsv, deflate: true }]);
+  assert.throws(() => parseNevoFile(good.subarray(0, good.length - 30), 'x.zip'), /not a NEVO file/);
+  const holed = Buffer.from(good);
+  holed.fill(0xff, 60, 200);
+  assert.throws(() => parseNevoFile(holed, 'x.zip'), /not a NEVO file/);
 
   assert.equal(versionFromName('NEVO-online 2023 v8.0.csv'), '2023/8.0');
   assert.equal(versionFromName('foods.csv'), null);
@@ -311,6 +319,16 @@ test('OFF dump never touches your own products or local edits', async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('OFF refresh: recipes follow the new values', async () => {
+  const product = { barcode: '8710000000017', nameEn: 'Test sauce', nameNl: 'Testsaus', brand: '', unit: 'g' as const, servings: [], extra: {} };
+  const per100 = { kcal: 100, protein: 1, carbs: 10, sugars: 5, fat: 5, satFat: 1, fibre: null, salt: 1 };
+  await upsertOffProducts([{ ...product, per100 }]);
+  const sauce = (await call('GET', '/api/products/search?q=testsaus')).body.products[0];
+  const { recipe } = (await call('POST', '/api/recipes', { name: 'Only sauce', portions: 1, cookedWeightG: null, ingredients: [{ productId: sauce.id, amount: 200, unit: 'g' }] })).body;
+  await upsertOffProducts([{ ...product, per100: { ...per100, kcal: 150 } }]);
+  assert.equal((await call('GET', `/api/products/${recipe.product.id}`)).body.product.per100.kcal, 150);
+});
+
 test('live OFF search: only when asked, cached, unusable results left out, throttled', async () => {
   searchCalls = 0;
   assert.deepEqual((await call('GET', '/api/products/search?q=yoghurt')).body.products, [], 'the local search never asks OFF');
@@ -388,6 +406,17 @@ test('recipes: create, log as portions or grams, follow ingredient changes, guar
   await call('PUT', `/api/products/${chicken.id}`, { nameEn: 'Chicken', per100: { kcal: 200, protein: 31, carbs: 0, sugars: 0, fat: 8, satFat: 2, fibre: null, salt: 0.2 }, servings: [{ label: 'fillet', grams: 100 }] });
   assert.equal((await call('GET', `/api/recipes/${recipe.product.id}`)).body.recipe.perPortion.kcal, 396.5);
   assert.equal((await call('GET', `/api/diary/${DAY}`)).body.entries[0].nutrients.kcal, 361.5);
+  // A new NEVO version too: 13 kcal more per 100 g rice is 39 for the recipe. The stored values count: those are logged.
+  const stored = async () => (await call('GET', `/api/products/${recipe.product.id}`)).body.product.per100.kcal;
+  const before = await stored();
+  const riceKcal = rice.per100.kcal;
+  const csv = nevoCsv.toString();
+  const row = csv.split('\n').find((l) => l.includes(rice.nameNl ?? rice.nameEn))!;
+  assert.ok(row.includes(`|${riceKcal}|`), 'the fixture row has the energy as its own column');
+  assert.equal((await uploadNevo(Buffer.from(csv.replace(row, row.replace(`|${riceKcal}|`, `|${riceKcal + 13}|`))))).statusCode, 200);
+  assert.ok(Math.abs((await stored()) - before - 39 / 4.5) < 0.1, 'per 100 g of the 450 g it weighs');
+  await uploadNevo(nevoCsv);
+  assert.equal(await stored(), before);
   // A local edit of the NEVO rice counts too.
   await call('PUT', `/api/products/${rice.id}`, { nameEn: 'Rice', per100: { ...rice.per100, kcal: 141 } });
   assert.equal((await call('GET', `/api/recipes/${recipe.product.id}`)).body.recipe.perPortion.kcal, 411.5);

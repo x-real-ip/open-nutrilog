@@ -96,20 +96,20 @@ async function recompute(recipeId: number, db: Queryable): Promise<void> {
   );
 }
 
-/** After a product changed: every recipe that uses it (directly, as its local edit, or as its original) is worked out again. */
-export async function recomputeUsing(productId: number, db: Queryable = getPool()): Promise<void> {
+/** After products changed: every recipe that uses one (directly, as its local edit, or as its original) is worked out again. */
+export async function recomputeUsing(productIds: number[], db: Queryable = getPool()): Promise<void> {
   const recipes = await all<{ recipe_id: number }>(
     `SELECT DISTINCT recipe_id FROM recipe_ingredients
-     WHERE product_id = $1
-        OR product_id = (SELECT override_of FROM products WHERE id = $1)
-        OR product_id IN (SELECT id FROM products WHERE override_of = $1)`,
-    [productId],
+     WHERE product_id = ANY($1::int[])
+        OR product_id IN (SELECT override_of FROM products WHERE id = ANY($1::int[]))
+        OR product_id IN (SELECT id FROM products WHERE override_of = ANY($1::int[]))`,
+    [productIds],
     db,
   );
   for (const r of recipes) await recompute(r.recipe_id, db);
 }
 
-setProductChangeHook((id) => recomputeUsing(id));
+setProductChangeHook(recomputeUsing);
 
 export async function getRecipe(id: number, lang: Lang): Promise<Recipe> {
   const product = await getProduct(id, lang);

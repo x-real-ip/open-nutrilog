@@ -173,14 +173,27 @@ export async function sendWeight(day: string, weightKg: number | null): Promise<
     if (weightKg === null) await call('DELETE', `/body-weights/${day}`);
     else await call('PUT', `/body-weights/${day}`, { weightKg });
   } catch (err) {
+    if (refused(err)) return console.error(`Open Strength refused the weigh-in of ${day}; it is not sent again`);
     lastStatus = 'unreachable';
     failedAt = Date.now();
     await queue((err as Error).message);
   }
 }
 
-/** Retries what is queued, oldest first; stops at the first failure so the order is kept. */
-export async function flushOutbox(): Promise<number> {
+let flushing: Promise<number> | null = null;
+
+/** Retries what is queued, oldest first; stops at the first failure so the order is kept. One run at a time. */
+export function flushOutbox(): Promise<number> {
+  flushing ??= sendQueued().finally(() => {
+    flushing = null;
+  });
+  return flushing;
+}
+
+/** Open Strength read the change and refuses it: sending it again gives the same answer. */
+const refused = (err: unknown) => err instanceof StrengthError && err.status === 400;
+
+async function sendQueued(): Promise<number> {
   if (!linked()) return 0;
   const rows = await all<{ id: number; kind: string; day: string; weight_kg: number | null }>('SELECT id, kind, day, weight_kg FROM integration_outbox ORDER BY id');
   let sent = 0;
@@ -191,6 +204,12 @@ export async function flushOutbox(): Promise<number> {
       await run('DELETE FROM integration_outbox WHERE id = $1', [r.id]);
       sent++;
     } catch (err) {
+      if (refused(err)) {
+        // Dropped, or it would hold up every weigh-in after it for good.
+        console.error(`Open Strength refused the weigh-in of ${r.day}; it is not sent again`);
+        await run('DELETE FROM integration_outbox WHERE id = $1', [r.id]);
+        continue;
+      }
       lastStatus = 'unreachable';
       await run('UPDATE integration_outbox SET attempts = attempts + 1, last_error = $2 WHERE id = $1', [r.id, (err as Error).message.slice(0, 200)]);
       break;

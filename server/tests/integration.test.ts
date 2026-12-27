@@ -12,6 +12,8 @@ const testDb = await startTestDb();
 // A fake Open Strength.
 const received: { method: string; url: string; auth: string; body: string }[] = [];
 let strengthDown = false;
+/** Days whose weigh-in Open Strength refuses for good (400). */
+let refuseDay = '';
 let workouts: unknown[] = [];
 /** null: an older Open Strength without the route. */
 let activities: unknown[] | null = [];
@@ -26,6 +28,10 @@ const fake = http.createServer((req, res) => {
   req.on('end', () => {
     if (strengthDown) {
       res.writeHead(503).end();
+      return;
+    }
+    if (refuseDay && req.url!.endsWith(refuseDay)) {
+      res.writeHead(400, { 'content-type': 'application/json' }).end('{"error":"no"}');
       return;
     }
     received.push({ method: req.method!, url: req.url!, auth: String(req.headers.authorization), body });
@@ -82,6 +88,7 @@ beforeEach(async () => {
   config.auth.mode = 'none';
   link(false);
   strengthDown = false;
+  refuseDay = '';
   workouts = [];
   activities = [];
   trend = { exercises: 0, changePct: null, down: 0, up: 0 };
@@ -286,6 +293,25 @@ test('weigh-ins go to Open Strength (an outbox while it is down); none come back
   assert.equal((await call('PUT', '/api/integration/v1/body-weights/2026-11-22', { weightKg: 78.9 }, bearer)).status, 404);
   assert.equal((await call('DELETE', '/api/integration/v1/body-weights/2026-11-21', undefined, bearer)).status, 404);
   assert.equal((await call('GET', '/api/profile')).body.profile.weightKg, 79.3);
+});
+
+test('a weigh-in Open Strength refuses does not hold up the ones after it; two flushes at once send each once', async () => {
+  link(true);
+  await call('PUT', '/api/profile', { ...spec, weightKg: null });
+  strengthDown = true;
+  await call('POST', '/api/body-weights', { weightKg: 79.6, date: '2026-11-20' });
+  await call('POST', '/api/body-weights', { weightKg: 79.2, date: '2026-11-21' });
+  strengthDown = false;
+  refuseDay = '2026-11-20';
+  clearStrengthCache();
+  received.length = 0;
+  await Promise.all([flushOutbox(), flushOutbox()]);
+  assert.deepEqual(received.map((r) => `${r.method} ${r.url}`), ['PUT /api/integration/v1/body-weights/2026-11-21']);
+  assert.equal(await flushOutbox(), 0, 'nothing is left waiting');
+  // Refused straight away: not queued either.
+  await call('POST', '/api/body-weights', { weightKg: 79.5, date: '2026-11-20' });
+  refuseDay = '';
+  assert.equal(await flushOutbox(), 0);
 });
 
 test('linking never brings Open Strength\'s weigh-ins or profile here', async () => {

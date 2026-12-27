@@ -108,7 +108,7 @@ export const config = {
   /** Environment defaults for AI; the settings page overrides them (services/aiSettings.ts). */
   ai: {
     provider,
-    apiKey: str('AI_API_KEY') ?? str('ANTHROPIC_API_KEY') ?? str('OPENAI_API_KEY') ?? '',
+    apiKey: str('AI_API_KEY') ?? str(provider === 'anthropic' ? 'ANTHROPIC_API_KEY' : 'OPENAI_API_KEY') ?? '',
     baseUrl: (str('AI_BASE_URL') ?? (provider === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1')).replace(/\/$/, ''),
     model: str('AI_MODEL') ?? (provider === 'anthropic' ? 'claude-sonnet-5-5' : 'gpt-4o-mini'),
     timeoutMs: num('AI_TIMEOUT_MS', 120_000),

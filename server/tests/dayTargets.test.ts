@@ -119,6 +119,11 @@ test('what-if: today\'s target with unsaved settings, without saving them', asyn
   assert.equal(r.target.kcal, 1542);
   assert.equal(r.target.bmr, 1730);
   assert.equal((await call('GET', `/api/targets/${today}`)).body.target.kcal, 1982, 'the saved profile is unchanged');
+  // Not even as this week's maintenance, which later weeks build on.
+  const history = async () => all('SELECT * FROM tdee_history ORDER BY week_start');
+  const before = await history();
+  await call('POST', '/api/targets/what-if', { ...spec, weightKg: 120, heightCm: 200 });
+  assert.deepEqual(await history(), before);
   assert.equal((await call('GET', '/api/profile')).body.profile.ratePctPerWeek, 0.5);
   assert.equal((await call('POST', '/api/targets/what-if', { ...spec, neat: 5 })).status, 400);
   // Without sex, age, height or weight there is no target yet, just what is missing.

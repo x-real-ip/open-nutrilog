@@ -61,3 +61,10 @@ for (const lang of ['en', 'nl'] as const) {
     expect(errors).toEqual([]);
   });
 }
+
+test('a missing file is a 404, a page of the app opens the app', async ({ request }) => {
+  expect((await request.get('/assets/index-old.js')).status()).toBe(404);
+  const page = await request.get('/diary');
+  expect(page.status()).toBe(200);
+  expect(page.headers()['content-type']).toContain('text/html');
+});
