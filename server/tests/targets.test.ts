@@ -10,6 +10,7 @@ import {
   dayShift,
   isoWeekday,
   mealTargets,
+  paceAdvice,
   effectiveRate,
   ewma,
   phaseAdjustment,
@@ -358,4 +359,47 @@ test('adaptive TDEE: moves at most 150 kcal a week from the previous estimate', 
   const down = adaptiveTdee({ days: series(28, 1800, 80, 0).intake, weights: s.weights, formulaBase: 2422, previous: { base: 2500, weeksAgo: 1 } });
   assert.equal(down.base, 2350);
   assert.match(down.text.nl, /150 kcal per week/);
+});
+
+test('other activities add their own net energy, without making it a training day', () => {
+  const ride = { name: 'Cycling, commute', minutes: 40, met: 6.8 };
+  const t = dailyTarget(man, cut, { activities: [ride] });
+  assert.equal(t.activityKcal, 309, '(6.8 − 1) × 80 × 40/60');
+  assert.deepEqual([t.kcal, t.restKcal, t.workoutKcal, t.burnKcal, t.isTrainingDay], [1982 + 309, 1982, 0, 2422 + 309, false]);
+  assert.equal(t.carbsG - dailyTarget(man, cut).carbsG, 77, 'it goes to carbs like training');
+  const step = t.steps.find((s) => s.id === 'activity')!;
+  assert.equal(step.text.nl, 'Cycling, commute (Open Strength): 40 minuten met MET 6,8 voegt (6,8 − 1) × 80 kg × 0,67 u toe = 309 kcal.');
+  const both = dailyTarget(man, { ...cut, workoutEnergyShare: 50 }, { workout: { minutes: 45, source: 'finished' }, activities: [ride, ride] });
+  assert.deepEqual([both.workoutKcal, both.activityKcal, both.kcal], [120, 310, 1982 + 430], 'the same share, on top of the workout');
+  assert.equal(dailyTarget(man, cut, { activities: [{ ...ride, minutes: 900 }] }).activityKcal, 2320, 'at most five hours');
+});
+
+test('adaptive maintenance leaves counted activities out, also against last week’s value', () => {
+  const day = (i: number) => new Date(Date.UTC(2026, 9, 1 + i)).toISOString().slice(0, 10);
+  const days: DayIntake[] = Array.from({ length: 28 }, (_, i) => ({ date: day(i), kcal: 2800, complete: true, workoutKcal: 0, activityKcal: 300 }));
+  const weights = Array.from({ length: 28 }, (_, i) => ({ date: day(i), kg: 80 }));
+  const run = (countActivities: boolean, previous: { base: number; weeksAgo: number; countActivities?: boolean } | null) => adaptiveTdee({ days, weights, formulaBase: 2422, previous, countActivities }).base;
+  assert.equal(run(false, null), 2800, 'part of the maintenance');
+  assert.equal(run(true, null), 2500, 'added on their own days instead');
+  assert.equal(run(true, { base: 2800, weeksAgo: 1 }), 2500, 'last week still had them in it: no 150 kcal limit in the way');
+  assert.equal(run(false, { base: 2500, weeksAgo: 1, countActivities: true }), 2800, 'and back');
+  assert.equal(run(true, { base: 2800, weeksAgo: 1, countActivities: true }), 2650, 'the same way of counting: at most 150 kcal');
+});
+
+test('pace advice: only on a cut with strength clearly falling; slower, or a break from the slowest pace', () => {
+  const falling = { exercises: 5, changePct: -4.2, down: 4, up: 1 };
+  const s = { phase: 'cut' as const, ratePctPerWeek: 0.75, kcalOverride: null };
+  const a = paceAdvice(s, falling, 2)!;
+  assert.deepEqual(a.suggestion, { phase: 'cut', ratePctPerWeek: 0.5 });
+  assert.match(a.text.nl, /gemiddeld 4,2 % gedaald \(4 van 5 oefeningen\)/);
+  assert.doesNotMatch(a.text.en, /protein/);
+  assert.match(paceAdvice(s, falling, 1.3)!.text.en, /1\.3 g protein per kg/);
+  assert.deepEqual(paceAdvice({ ...s, ratePctPerWeek: 0.4 }, falling, 2)!.suggestion, { phase: 'cut', ratePctPerWeek: 0.25 });
+  assert.deepEqual(paceAdvice({ ...s, ratePctPerWeek: 0.25 }, falling, 2)!.suggestion, { phase: 'maintain', ratePctPerWeek: 0 });
+  assert.equal(paceAdvice({ ...s, kcalOverride: 1800 }, falling, 2)!.suggestion, null, 'the pace does nothing with an own target');
+  assert.equal(paceAdvice({ ...s, phase: 'maintain' }, falling, 2), null);
+  assert.equal(paceAdvice(s, { ...falling, changePct: -2.9 }, 2), null, 'a small dip');
+  assert.equal(paceAdvice(s, { ...falling, exercises: 2, down: 2 }, 2), null, 'too few exercises');
+  assert.equal(paceAdvice(s, { ...falling, down: 2 }, 2), null, 'most hold up');
+  assert.equal(paceAdvice(s, null, 2), null);
 });

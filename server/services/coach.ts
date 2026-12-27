@@ -10,7 +10,7 @@ import { aiConfigured } from './aiSettings.ts';
 import { daySummaries, progress, targetFor } from './dayTargets.ts';
 import { addDays, today } from './days.ts';
 import { timeZoneOf } from './profile.ts';
-import { linked, strengthWorkouts } from './strength.ts';
+import { linked, strengthTrend, strengthWorkouts } from './strength.ts';
 
 export const suggestionSchema = z.object({ phase: z.enum(['cut', 'maintain', 'bulk']), ratePctPerWeek: z.number().min(0).max(1) }).strict();
 
@@ -51,8 +51,8 @@ export async function nutritionFacts(profile: Profile | null): Promise<string> {
     const g = t.target;
     lines.push(
       T(
-        `Today's target: ${g.kcal} kcal (protein ${g.proteinG} g, carbohydrates ${g.carbsG} g, fat ${g.fatG} g)${g.isTrainingDay ? `, a training day (+${g.workoutKcal} kcal)` : ', a rest day'}.`,
-        `Doel vandaag: ${g.kcal} kcal (eiwit ${g.proteinG} g, koolhydraten ${g.carbsG} g, vet ${g.fatG} g)${g.isTrainingDay ? `, een trainingsdag (+${g.workoutKcal} kcal)` : ', een rustdag'}.`,
+        `Today's target: ${g.kcal} kcal (protein ${g.proteinG} g, carbohydrates ${g.carbsG} g, fat ${g.fatG} g)${g.isTrainingDay ? `, a training day (+${g.workoutKcal} kcal)` : ', a rest day'}${g.activityKcal ? `, other activities +${g.activityKcal} kcal` : ''}.`,
+        `Doel vandaag: ${g.kcal} kcal (eiwit ${g.proteinG} g, koolhydraten ${g.carbsG} g, vet ${g.fatG} g)${g.isTrainingDay ? `, een trainingsdag (+${g.workoutKcal} kcal)` : ', een rustdag'}${g.activityKcal ? `, andere activiteiten +${g.activityKcal} kcal` : ''}.`,
       ),
     );
     lines.push(T('How it is built:', 'Hoe het is opgebouwd:'));
@@ -104,6 +104,16 @@ export async function nutritionFacts(profile: Profile | null): Promise<string> {
           `Training (Open Strength): ${workouts.length} trainingen in de laatste 14 dagen, samen ${minutes} minuten.`,
         ),
       );
+    const trend = await strengthTrend();
+    if (trend && trend.changePct !== null) {
+      const change = `${trend.changePct > 0 ? '+' : ''}${n(trend.changePct)} %`;
+      lines.push(
+        T(
+          `Strength (Open Strength): ${change} on average over the last 3 weeks against the 4 before, over ${trend.exercises} exercises (${trend.up} up, ${trend.down} down).`,
+          `Kracht (Open Strength): gemiddeld ${change} in de laatste 3 weken tegen de 4 ervoor, over ${trend.exercises} oefeningen (${trend.up} omhoog, ${trend.down} omlaag).`,
+        ),
+      );
+    }
   }
   return lines.join('\n');
 }

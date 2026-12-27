@@ -80,6 +80,7 @@ export const api = {
   saveRecipe: (id: number | null, r: RecipeInput) => request<{ recipe: Recipe }>(id ? 'PUT' : 'POST', id ? `/api/recipes/${id}` : '/api/recipes', r),
   sources: () => request<SourcesInfo>('GET', '/api/sources'),
   linkedStrength: () => request<LinkedStrength>('GET', '/api/linked/strength'),
+  answerPaceAdvice: () => request<{ ok: true }>('POST', '/api/pace-advice/answered'),
   productLists: () => request<ProductLists>('GET', '/api/products/lists'),
   barcode: (code: string) => request<{ product: Product }>('GET', `/api/products/barcode/${encodeURIComponent(code)}`),
   product: (id: number) => request<{ product: Product }>('GET', `/api/products/${id}`),

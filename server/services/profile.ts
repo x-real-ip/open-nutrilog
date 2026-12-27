@@ -61,6 +61,8 @@ const fields = z.object({
   trainingMinutes: z.number().int().min(L.trainingMinutes.min).max(L.trainingMinutes.max).default(60),
   /** How much of the workout energy counts, in %. */
   workoutEnergyShare: z.number().int().min(L.workoutEnergyShare.min).max(L.workoutEnergyShare.max).default(100),
+  /** Cycling, running and other activities logged in Open Strength add their energy to that day's target. */
+  countActivities: z.boolean().default(true),
   /** The page the app opens on. */
   startPage: z.enum(['diary', 'today']).default('diary'),
   /** Push reminders at a time of day (HH:MM in the profile's time zone); null is off. */

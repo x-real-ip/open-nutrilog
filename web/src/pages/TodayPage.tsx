@@ -5,6 +5,7 @@ import { sumNutrients } from '@shared/nutrition.ts';
 import { useInfo } from '../App.tsx';
 import { api, onQueueChange, withPending } from '../api.ts';
 import { FastingCard } from '../components/FastingCard.tsx';
+import { SuggestionCard } from '../components/SuggestionCard.tsx';
 import { ErrorState, Loading, toast, useLoad } from '../components/ui.tsx';
 import { IconChevron } from '../components/Icons.tsx';
 import { addDaysTo, grams, kcal, kg, longDate, num, signed, versionLabel } from '../format.ts';
@@ -102,6 +103,18 @@ export default function TodayPage() {
   // Only days ticked as complete count, so Today asks about yesterday; loaded separately, so the page never waits for it.
   const yesterday = addDaysTo(info.today, -1);
   const prev = useLoad(() => Promise.all([api.day(yesterday), api.target(yesterday)]), [yesterday]);
+  // The advice to slow down when strength drops, from Open Strength; loaded separately too.
+  const strength = useLoad(() => api.linkedStrength().catch(() => null), [info.today]);
+  const answerAdvice = async (applied: boolean) => {
+    try {
+      await api.answerPaceAdvice();
+      if (applied) void reload();
+      else void strength.reload();
+    } catch (err) {
+      toast((err as Error).message);
+    }
+  };
+  const advice = strength.data?.paceAdvice ?? null;
   const markYesterday = async () => {
     try {
       const mark = await api.setMark(yesterday, { complete: true });
@@ -168,6 +181,11 @@ export default function TodayPage() {
                 <div className="num big-num">{kcal(eaten.kcal)}</div>
               </div>
               {goal.workoutKcal > 0 && <div className="small muted">{t(`incl. ${goal.workoutKcal} kcal training`, `incl. ${goal.workoutKcal} kcal training`)}</div>}
+              {goal.activityKcal > 0 && (
+                <div className="small muted">
+                  {t(`incl. ${goal.activityKcal} kcal activities`, `incl. ${goal.activityKcal} kcal activiteiten`)}
+                </div>
+              )}
             </div>
           </div>
           {profile && profile.carryMode !== 'off' && <CarryNotice carry={goal.carry} mode={profile.carryMode} floorHit={goal.floorHit} />}
@@ -176,6 +194,11 @@ export default function TodayPage() {
             <MacroBar label={t('Carbohydrates', 'Koolhydraten')} eaten={eaten.carbs} target={goal.carbsG} color="var(--macro-carbs)" />
             <MacroBar label={t('Fat', 'Vet')} eaten={eaten.fat} target={goal.fatG} color="var(--macro-fat)" />
           </div>
+          {goal.activities.length > 0 && (
+            <div className="small muted">
+              {t('Counted from Open Strength', 'Meegeteld uit Open Strength')}: {goal.activities.map((a) => `${a.name} ${a.minutes} min`).join(', ')}
+            </div>
+          )}
           <TrainingLine target={target} day={info.today} onChange={(r) => setData([data[0], data[1], r])} />
           {profile?.kcalOverride != null && profile.kcalOverride < goal.bmr ? (
             <p className="notice small" style={{ margin: 0 }}>
@@ -214,6 +237,16 @@ export default function TodayPage() {
         <section className="section panel day-total" aria-label={t('Eaten today', 'Vandaag gegeten')}>
           <div className="muted small">{t('Eaten today', 'Vandaag gegeten')}</div>
           <div className="value num">{kcal(eaten.kcal)}</div>
+        </section>
+      )}
+
+      {advice && (
+        <section className="section panel stack" aria-label={t('Your strength', 'Je kracht')}>
+          <p style={{ margin: 0 }}>{advice.text}</p>
+          {advice.suggestion && <SuggestionCard suggestion={advice.suggestion} title={t('Suggestion', 'Voorstel')} onApplied={() => void answerAdvice(true)} />}
+          <button className="link-btn small" style={{ justifySelf: 'start' }} onClick={() => void answerAdvice(false)}>
+            {t('Hide for three weeks', 'Drie weken verbergen')}
+          </button>
         </section>
       )}
 
@@ -296,20 +329,21 @@ function EnergyBalance({ goal, eaten }: { goal: DayTarget; eaten: number }) {
   const activity = goal.base - goal.bmr;
   const n = (x: number) => num(x, 0);
   const training = goal.workoutKcal > 0;
+  const moved = goal.activityKcal > 0 ? t(` + other activities ${n(goal.activityKcal)}`, ` + andere activiteiten ${n(goal.activityKcal)}`) : '';
   // The adaptive estimate can fall below the resting energy (usually when not everything is logged): then there is no
   // daily activity to show, only the estimate itself.
   const breakdown =
     activity < 0
       ? t(
-          `Burned: estimated maintenance ${n(goal.base)}${training ? ` + training ${n(goal.workoutKcal)}` : ''} kcal. That is below your resting energy (${n(goal.bmr)} kcal), which usually means not everything was logged.`,
-          `Verbruik: geschat onderhoud ${n(goal.base)}${training ? ` + training ${n(goal.workoutKcal)}` : ''} kcal. Dat is lager dan je ruststofwisseling (${n(goal.bmr)} kcal); meestal is dan niet alles gelogd.`,
+          `Burned: estimated maintenance ${n(goal.base)}${training ? ` + training ${n(goal.workoutKcal)}` : ''}${moved} kcal. That is below your resting energy (${n(goal.bmr)} kcal), which usually means not everything was logged.`,
+          `Verbruik: geschat onderhoud ${n(goal.base)}${training ? ` + training ${n(goal.workoutKcal)}` : ''}${moved} kcal. Dat is lager dan je ruststofwisseling (${n(goal.bmr)} kcal); meestal is dan niet alles gelogd.`,
         )
       : training
         ? t(
-            `Burned: resting energy ${n(goal.bmr)} + daily activity ${n(activity)} + training ${n(goal.workoutKcal)} kcal.`,
-            `Verbruik: ruststofwisseling ${n(goal.bmr)} + dagelijkse activiteit ${n(activity)} + training ${n(goal.workoutKcal)} kcal.`,
+            `Burned: resting energy ${n(goal.bmr)} + daily activity ${n(activity)} + training ${n(goal.workoutKcal)}${moved} kcal.`,
+            `Verbruik: ruststofwisseling ${n(goal.bmr)} + dagelijkse activiteit ${n(activity)} + training ${n(goal.workoutKcal)}${moved} kcal.`,
           )
-        : t(`Burned: resting energy ${n(goal.bmr)} + daily activity ${n(activity)} kcal.`, `Verbruik: ruststofwisseling ${n(goal.bmr)} + dagelijkse activiteit ${n(activity)} kcal.`);
+        : t(`Burned: resting energy ${n(goal.bmr)} + daily activity ${n(activity)}${moved} kcal.`, `Verbruik: ruststofwisseling ${n(goal.bmr)} + dagelijkse activiteit ${n(activity)}${moved} kcal.`);
   const source =
     goal.baseSource === 'adaptive'
       ? t('Daily activity comes from what you ate and how your weight moved.', 'De dagelijkse activiteit volgt uit wat je at en hoe je gewicht veranderde.')

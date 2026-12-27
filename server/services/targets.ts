@@ -18,6 +18,8 @@ export const DEFAULT_NEAT = 1.4;
 /** Net MET for strength training (Compendium: vigorous resistance training). */
 export const DEFAULT_MET = 5;
 export const MAX_WORKOUT_MINUTES = 120;
+/** The most minutes of one other activity (a long bike ride) that count. */
+export const MAX_ACTIVITY_MINUTES = 300;
 /** Fastest change the engine allows, in % body weight per week. */
 export const MAX_RATE: Record<Phase, number> = { cut: 1, maintain: 0, bulk: 0.5 };
 export const KCAL_PER_KG = 7700;
@@ -121,8 +123,15 @@ export interface Workout {
   source: 'finished' | 'in_progress' | 'planned';
 }
 
+/** Another activity than strength training (cycling, running), logged in Open Strength with its own MET. */
+export interface Activity {
+  name: string;
+  minutes: number;
+  met: number;
+}
+
 export interface Step {
-  id: 'bmr' | 'base' | 'adaptive' | 'phase' | 'own' | 'shift' | 'carry' | 'floor' | 'workout' | 'protein' | 'fat' | 'carbs';
+  id: 'bmr' | 'base' | 'adaptive' | 'phase' | 'own' | 'shift' | 'carry' | 'floor' | 'workout' | 'activity' | 'protein' | 'fat' | 'carbs';
   kcal: number | null;
   text: Localized;
 }
@@ -140,8 +149,10 @@ export interface Target {
   /** The target without training: what a rest day gets. */
   restKcal: number;
   workoutKcal: number;
+  /** Energy of the other activities that day (cycling, running), also on top of `restKcal`. */
+  activityKcal: number;
   /**
-   * What the day burns: resting energy, daily activity (maintenance above the BMR) and training. Eaten minus this is
+   * What the day burns: resting energy, daily activity (maintenance above the BMR), training and other activities. Eaten minus this is
    * the day's energy balance; unlike the target it has no phase, higher day or making up for other days in it.
    */
   burnKcal: number;
@@ -171,8 +182,13 @@ export function phaseAdjustment(phase: Phase, rate: number, weightKg: number): n
 }
 
 /** Net workout energy: (MET − 1) × kg × hours, so the resting part isn't counted twice. Capped at 120 minutes. */
-export function workoutEnergy(met: number, weightKg: number, minutes: number, sharePct: number): number {
-  return Math.max(0, met - 1) * weightKg * (Math.min(Math.max(minutes, 0), MAX_WORKOUT_MINUTES) / 60) * (sharePct / 100);
+export function workoutEnergy(met: number, weightKg: number, minutes: number, sharePct: number, maxMinutes = MAX_WORKOUT_MINUTES): number {
+  return Math.max(0, met - 1) * weightKg * (Math.min(Math.max(minutes, 0), maxMinutes) / 60) * (sharePct / 100);
+}
+
+/** The same for a day's other activities together, each with its own MET. */
+export function activityEnergy(activities: Activity[], weightKg: number, sharePct: number): number {
+  return activities.reduce((sum, a) => sum + workoutEnergy(a.met, weightKg, a.minutes, sharePct, MAX_ACTIVITY_MINUTES), 0);
 }
 
 /** ISO weekday of a YYYY-MM-DD date: 1 = Monday … 7 = Sunday. */
@@ -229,12 +245,12 @@ export function proteinPerKg(s: Pick<TargetSettings, 'phase' | 'proteinGPerKg'>)
 
 /**
  * The target for one day. `base` overrides the formula's maintenance (the adaptive estimate); `workout` makes it a
- * training day.
+ * training day; `activities` add their energy without making it one.
  */
 export function dailyTarget(
   body: Body,
   s: TargetSettings,
-  opts: { base?: { kcal: number; source: 'formula' | 'adaptive' } | null; workout?: Workout | null; day?: string; carry?: Carry | null } = {},
+  opts: { base?: { kcal: number; source: 'formula' | 'adaptive' } | null; workout?: Workout | null; activities?: Activity[]; day?: string; carry?: Carry | null } = {},
 ): Target {
   const steps: Step[] = [];
   const kg = body.weightKg;
@@ -403,11 +419,27 @@ export function dailyTarget(
     });
   }
 
-  const macros = s.macroSplit ? splitMacros(rest + workoutKcal, s.macroSplit, kg) : weightMacros(s, kg, rest, workoutKcal);
+  let activityKcal = 0;
+  for (const a of opts.activities ?? []) {
+    const added = Math.round(activityEnergy([a], kg, s.workoutEnergyShare));
+    activityKcal += added;
+    const minutes = Math.min(a.minutes, MAX_ACTIVITY_MINUTES);
+    steps.push({
+      id: 'activity',
+      kcal: added,
+      text: loc(
+        `${a.name} (Open Strength): ${minutes} minutes at MET ${n(a.met, 1).en} adds (${n(a.met, 1).en} − 1) × ${n(kg, 1).en} kg × ${n(minutes / 60, 2).en} h${s.workoutEnergyShare !== 100 ? `, of which ${s.workoutEnergyShare} % counts,` : ''} = ${kcalText(added).en} kcal.`,
+        `${a.name} (Open Strength): ${minutes} minuten met MET ${n(a.met, 1).nl} voegt (${n(a.met, 1).nl} − 1) × ${n(kg, 1).nl} kg × ${n(minutes / 60, 2).nl} u toe${s.workoutEnergyShare !== 100 ? `, waarvan ${s.workoutEnergyShare} % meetelt,` : ''} = ${kcalText(added).nl} kcal.`,
+      ),
+    });
+  }
+
+  const moveKcal = workoutKcal + activityKcal;
+  const macros = s.macroSplit ? splitMacros(rest + moveKcal, s.macroSplit, kg) : weightMacros(s, kg, rest, moveKcal);
   steps.push(...macros.steps);
 
   return {
-    kcal: rest + workoutKcal,
+    kcal: rest + moveKcal,
     proteinG: macros.proteinG,
     carbsG: macros.carbsG,
     fatG: macros.fatG,
@@ -417,7 +449,8 @@ export function dailyTarget(
     phaseAdjust: adjust,
     restKcal: rest,
     workoutKcal,
-    burnKcal: base + workoutKcal,
+    activityKcal,
+    burnKcal: base + moveKcal,
     isTrainingDay: Boolean(w),
     floorHit,
     carry,
@@ -501,6 +534,8 @@ export interface DayIntake {
   complete: boolean;
   /** Workout energy credited that day (0 on rest days). */
   workoutKcal: number;
+  /** Energy of the other activities that day. */
+  activityKcal?: number;
 }
 
 export interface WeighIn {
@@ -551,8 +586,12 @@ export function ewma(weights: WeighIn[], alpha = EWMA_ALPHA): number[] {
  * least 14 days, 10 complete logged days and 8 weigh-ins. Training energy credited on those days is taken off, so
  * the result is maintenance without training, like the formula. It is blended with the formula as data grows and
  * moves at most ±150 kcal a week from the previous week's value.
+ *
+ * `countActivities`: other activities (cycling) are added to the days they happen on, so their energy is taken off here
+ * like training; otherwise it stays part of the maintenance. When that differs from the previous week, that week's value
+ * is first made comparable, so the limit doesn't hold back what only moved from one place to the other.
  */
-export function adaptiveTdee(input: { days: DayIntake[]; weights: WeighIn[]; formulaBase: number; previous: { base: number; weeksAgo: number } | null }): AdaptiveResult {
+export function adaptiveTdee(input: { days: DayIntake[]; weights: WeighIn[]; formulaBase: number; previous: { base: number; weeksAgo: number; countActivities?: boolean } | null; countActivities?: boolean }): AdaptiveResult {
   const { days, formulaBase } = input;
   const weights = [...input.weights].sort((a, b) => a.date.localeCompare(b.date));
   const logged = days.filter((d) => d.kcal !== null && d.kcal > 0 && d.complete);
@@ -581,14 +620,17 @@ export function adaptiveTdee(input: { days: DayIntake[]; weights: WeighIn[]; for
   const change = trend[trend.length - 1] - trend[0];
   const avgIntake = logged.reduce((a, d) => a + d.kcal!, 0) / logged.length;
   const avgWorkout = logged.reduce((a, d) => a + d.workoutKcal, 0) / logged.length;
-  const adaptiveBase = avgIntake - (change * KCAL_PER_KG) / elapsed - avgWorkout;
+  const avgActivity = logged.reduce((a, d) => a + (d.activityKcal ?? 0), 0) / logged.length;
+  const counted = input.countActivities ?? false;
+  const adaptiveBase = avgIntake - (change * KCAL_PER_KG) / elapsed - avgWorkout - (counted ? avgActivity : 0);
   const weight = Math.min(1, logged.length / 28);
   let result = formulaBase + weight * (adaptiveBase - formulaBase);
   let clamped = false;
   if (input.previous) {
     const step = MAX_TDEE_STEP * Math.max(1, input.previous.weeksAgo);
-    const lo = input.previous.base - step;
-    const hi = input.previous.base + step;
+    const moved = counted === (input.previous.countActivities ?? false) ? 0 : (counted ? -1 : 1) * weight * avgActivity;
+    const lo = input.previous.base + moved - step;
+    const hi = input.previous.base + moved + step;
     if (result < lo || result > hi) {
       result = Math.min(hi, Math.max(lo, result));
       clamped = true;
@@ -608,4 +650,63 @@ export function adaptiveTdee(input: { days: DayIntake[]; weights: WeighIn[]; for
       `Over ${spanDays} dagen at je gemiddeld ${kcalText(avgIntake).nl} kcal en veranderde je trendgewicht ${change >= 0 ? '+' : '−'}${n(Math.abs(change), 2).nl} kg. Dat wijst op ${kcalText(adaptiveBase).nl} kcal onderhoud zonder training; dat telt voor ${Math.round(weight * 100)} % mee, de formule voor de rest${clamped ? ', en het verschuift hooguit 150 kcal per week' : ''}: ${kcalText(r).nl} kcal.`,
     ),
   };
+}
+
+// ---------- Pace of a cut ----------
+
+/** Whether strength holds up, from Open Strength: the last three weeks against the four before. */
+export interface StrengthTrend {
+  exercises: number;
+  changePct: number | null;
+  down: number;
+  up: number;
+}
+
+/** From when strength counts as falling on a cut: this much on average, over enough exercises, most of them down. */
+export const STRENGTH_LOSS = { exercises: 3, changePct: -3 };
+/** The slowest pace the advice goes to; from there it suggests a break at maintenance. */
+export const GENTLE_RATE = 0.25;
+/** Less protein than this (g per kg) is worth fixing first. */
+export const LOW_PROTEIN = 1.6;
+
+export function strengthFalling(t: StrengthTrend | null): boolean {
+  return !!t && t.changePct !== null && t.exercises >= STRENGTH_LOSS.exercises && t.changePct <= STRENGTH_LOSS.changePct && t.down > t.exercises / 2;
+}
+
+/**
+ * Losing strength on a cut can mean losing muscle: suggest a calmer pace (0.25 % a week slower, or a break at
+ * maintenance from the slowest one). Only a suggestion: nothing changes until you confirm it. With your own calorie
+ * target the pace does nothing, so then there is only the advice.
+ */
+export function paceAdvice(
+  s: Pick<TargetSettings, 'phase' | 'ratePctPerWeek' | 'kcalOverride'>,
+  trend: StrengthTrend | null,
+  proteinPerKg14d: number | null,
+): { text: Localized; suggestion: { phase: Phase; ratePctPerWeek: number } | null } | null {
+  if (s.phase !== 'cut' || !trend || !strengthFalling(trend)) return null;
+  const rate = effectiveRate('cut', s.ratePctPerWeek);
+  const loss = n(Math.abs(trend.changePct!), 1);
+  const facts = loc(
+    `Your strength is down ${loss.en} % on average over the last three weeks (${trend.down} of ${trend.exercises} exercises), while you are losing weight. That can mean you lose muscle too.`,
+    `Je kracht is de laatste drie weken gemiddeld ${loss.nl} % gedaald (${trend.down} van ${trend.exercises} oefeningen), terwijl je afvalt. Dat kan betekenen dat je ook spiermassa verliest.`,
+  );
+  const protein =
+    proteinPerKg14d !== null && proteinPerKg14d < LOW_PROTEIN
+      ? loc(
+          ` You also ate ${n(proteinPerKg14d, 1).en} g protein per kg; get that to at least ${n(LOW_PROTEIN, 1).en} first.`,
+          ` Je at ook maar ${n(proteinPerKg14d, 1).nl} g eiwit per kg; breng dat eerst naar minstens ${n(LOW_PROTEIN, 1).nl}.`,
+        )
+      : loc('', '');
+  const own = s.kcalOverride != null;
+  const suggestion = own
+    ? null
+    : rate > GENTLE_RATE
+      ? { phase: 'cut' as const, ratePctPerWeek: Math.max(GENTLE_RATE, Math.round((rate - 0.25) * 100) / 100) }
+      : { phase: 'maintain' as const, ratePctPerWeek: 0 };
+  const what = own
+    ? loc(' You set your own calorie target; a somewhat higher one helps you keep muscle.', ' Je hebt een eigen caloriedoel; iets hoger helpt om spiermassa te behouden.')
+    : suggestion!.phase === 'cut'
+      ? loc(' A calmer pace helps you keep it.', ' Een rustiger tempo helpt om die te behouden.')
+      : loc(' You already go slowly; a few weeks at maintenance helps you recover.', ' Je gaat al rustig; een paar weken op onderhoud helpt om te herstellen.');
+  return { text: loc(facts.en + protein.en + what.en, facts.nl + protein.nl + what.nl), suggestion };
 }
