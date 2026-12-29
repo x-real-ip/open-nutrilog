@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { scale } from '@shared/nutrition.ts';
 import { api } from '../api.ts';
 import { IconPlus } from '../components/Icons.tsx';
 import { ErrorState, Loading, SubpageHead, useLoad } from '../components/ui.tsx';
@@ -22,7 +23,7 @@ export default function RecipesPage() {
               <div className="grow">
                 <div className="title">{r.name}</div>
                 <div className="sub">
-                  {r.servings[0] ? t(`${r.portions} portions · ${kcal((r.per100.kcal * r.servings[0].grams) / 100)} each`, `${r.portions} porties · ${kcal((r.per100.kcal * r.servings[0].grams) / 100)} per portie`) : ''}
+                  {r.servings[0] ? t(`${r.portions} portions · ${kcal(scale(r.per100, r.servings[0].grams).kcal)} each`, `${r.portions} porties · ${kcal(scale(r.per100, r.servings[0].grams).kcal)} per portie`) : ''}
                 </div>
               </div>
             </Link>
