@@ -40,6 +40,28 @@ export function quantityOf(amount: number, unit: EntryUnit, servingLabel: string
   return 0;
 }
 
+const WEIGHT = /(\d+(?:[.,]\d+)?)\s*(kg|grams?|gr|g|ml|cl|lit(?:er|re)|l)\b/gi;
+const toBase = (value: string, unit: string) => {
+  const u = unit.toLowerCase();
+  return Number(value.replace(',', '.')) * (u === 'kg' || u.startsWith('l') ? 1000 : u === 'cl' ? 10 : 1);
+};
+
+/** Whether a serving's name already gives its weight ("1 slice (35 g)", "30 g"), so it isn't shown twice. */
+export function namesItsWeight(s: Serving): boolean {
+  return [...s.label.matchAll(WEIGHT)].some((m) => Math.abs(toBase(m[1], m[2]) - s.grams) < 0.5);
+}
+
+/**
+ * The serving a list shows a product's energy for: the one logged last time, else the first; null to show it per 100.
+ * Picnic's pack size ("500 g") is a whole pack, not what you eat at once, so it only counts once you logged it that way;
+ * one of a multipack ("1 × 300 ml") does count.
+ */
+export function listServing(p: { source: string; servings: Serving[]; lastUsed: { unit: EntryUnit; servingLabel: string | null } | null }): Serving | null {
+  const last = p.lastUsed?.unit === 'serving' ? p.servings.find((s) => s.label === p.lastUsed!.servingLabel) : undefined;
+  const isPack = (s: Serving) => p.source === 'picnic' && !s.label.startsWith('1 × ');
+  return last ?? p.servings.find((s) => !isPack(s)) ?? null;
+}
+
 /** Nutrients for a quantity of a product given per 100. Rounded to what is worth showing. */
 export function scale(per100: Nutrients, quantity: number): Nutrients {
   const f = quantity / 100;

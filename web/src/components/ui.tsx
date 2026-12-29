@@ -58,62 +58,74 @@ function keyboardInset(): number {
   return vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
 }
 
-// The phone's back button (or gesture) closes an open sheet instead of leaving the page. Opening a sheet adds one
-// history entry (same URL, marked in its state); back pops it and closes the sheet. A sheet closed by a tap steps back
-// over that entry itself, so the next back leaves the page as expected. Going from one sheet straight to another
-// (search → amount) keeps the one entry.
-const sheetStack: { close: () => void; byBack: boolean }[] = [];
-let ignorePops = 0;
+// The phone's back button (or gesture) closes an open sheet instead of leaving the page. An open sheet has one history
+// entry of its own (same URL, its depth marked in the state); a sheet that can go back to the one before it (search →
+// amount) has two, so back goes there first. `syncHistory` keeps the entries in step with the sheet that is open: a
+// sheet closed by a tap steps back over its entries, so the next back leaves the page as expected.
+const sheetStack: { level: number; back: (depth: number) => void }[] = [];
+let stepping = false;
 let listening = false;
 const SHEET_MARK = 'nutrilogSheet';
-const marked = () => Boolean((window.history.state as Record<string, unknown> | null)?.[SHEET_MARK]);
+const sheetDepth = () => Number((window.history.state as Record<string, unknown> | null)?.[SHEET_MARK] ?? 0);
 
-function onPopState() {
-  if (ignorePops > 0) {
-    ignorePops--;
-    return;
+function syncHistory() {
+  // Stepping back is asynchronous: wait for it, onPopState then looks again.
+  if (stepping) return;
+  const want = sheetStack[sheetStack.length - 1]?.level ?? 0;
+  const have = sheetDepth();
+  if (have > want) {
+    stepping = true;
+    window.history.go(want - have);
   }
-  const top = sheetStack[sheetStack.length - 1];
-  if (top) {
-    top.byBack = true;
-    top.close();
-  }
+  for (let d = have + 1; d <= want; d++) window.history.pushState({ ...(window.history.state ?? {}), [SHEET_MARK]: d }, '');
 }
 
-function useBackCloses(open: boolean, onClose: () => void) {
-  const close = useRef(onClose);
-  close.current = onClose;
+function onPopState() {
+  const own = stepping;
+  stepping = false;
+  const top = sheetStack[sheetStack.length - 1];
+  const depth = sheetDepth();
+  if (!own && top && depth < top.level) top.back(depth);
+  else syncHistory();
+}
+
+function useBackCloses(open: boolean, onClose: () => void, onBack?: () => void) {
+  const handlers = useRef({ onClose, onBack });
+  handlers.current = { onClose, onBack };
+  const level = onBack ? 2 : 1;
   useEffect(() => {
     if (!open) return;
     if (!listening) {
       window.addEventListener('popstate', onPopState);
       listening = true;
     }
-    const entry = { close: () => close.current(), byBack: false };
+    const entry = {
+      level,
+      back: (depth: number) => {
+        const { onClose: close, onBack: back } = handlers.current;
+        if (depth > 0 && back) back();
+        else close();
+      },
+    };
     sheetStack.push(entry);
-    if (!marked()) window.history.pushState({ ...(window.history.state ?? {}), [SHEET_MARK]: true }, '');
+    syncHistory();
     return () => {
       sheetStack.splice(sheetStack.indexOf(entry), 1);
-      if (entry.byBack) return;
-      // Closed by a tap: once no other sheet took over, go back over the entry this sheet added.
-      window.setTimeout(() => {
-        if (sheetStack.length === 0 && marked()) {
-          ignorePops++;
-          window.history.back();
-        }
-      }, 0);
+      // Once it is clear whether another sheet took over.
+      window.setTimeout(syncHistory, 0);
     };
-  }, [open]);
+  }, [open, level]);
 }
 
 /**
  * A panel that slides up from the bottom. With the on-screen keyboard open it stays above the keyboard (the viewport
  * resizes, see index.html; Safari gets the room through --kb), keeps the focused field in view, and the page behind
  * it doesn't scroll. `tall` gives it a fixed height, so it doesn't jump while its content changes (search results).
+ * With `onBack` the phone's back button goes to the sheet before this one; a tap beside the sheet still closes it.
  */
-export function Sheet({ open, onClose, children, label, tall = false }: { open: boolean; onClose: () => void; children: ReactNode; label: string; tall?: boolean }) {
+export function Sheet({ open, onClose, onBack, children, label, tall = false }: { open: boolean; onClose: () => void; onBack?: () => void; children: ReactNode; label: string; tall?: boolean }) {
   const [kb, setKb] = useState(0);
-  useBackCloses(open, onClose);
+  useBackCloses(open, onClose, onBack);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();

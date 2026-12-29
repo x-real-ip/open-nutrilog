@@ -23,8 +23,10 @@ import { t } from '../i18n.ts';
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 type SheetState =
-  | { kind: 'add'; mealId: number }
-  | { kind: 'amount'; mealId: number; product: Product | null; entry: DiaryEntry | null }
+  // `resume`: back from this product to the search or list it was picked from.
+  | { kind: 'add'; mealId: number; resume?: Product }
+  // `picked`: chosen in the add-food sheet, so there is a way back to it.
+  | { kind: 'amount'; mealId: number; product: Product | null; entry: DiaryEntry | null; picked?: boolean }
   | { kind: 'quick'; mealId: number; entry: DiaryEntry | null }
   | {
       kind: 'product';
@@ -35,7 +37,9 @@ type SheetState =
       brand?: string;
       unit?: 'g' | 'ml';
       hint?: { title: string; text: string | null } | null;
+      addPiece?: boolean;
       entry: DiaryEntry | null;
+      picked?: boolean;
     }
   | { kind: 'scan'; mealId: number }
   | { kind: 'meal'; meal: Meal }
@@ -346,8 +350,9 @@ export default function DiaryPage() {
       <AddFoodSheet
         open={sheet?.kind === 'add'}
         title={sheet?.kind === 'add' ? t(`Add to ${mealName(sheet.mealId).toLowerCase()}${forDay}`, `Toevoegen aan ${mealName(sheet.mealId).toLowerCase()}${forDay}`) : ''}
+        resume={sheet?.kind === 'add' ? sheet.resume : null}
         onClose={() => setSheet(null)}
-        onPick={(product) => sheet?.kind === 'add' && setSheet({ kind: 'amount', mealId: sheet.mealId, product, entry: null })}
+        onPick={(product) => sheet?.kind === 'add' && setSheet({ kind: 'amount', mealId: sheet.mealId, product, entry: null, picked: true })}
         onScan={() => sheet?.kind === 'add' && setSheet({ kind: 'scan', mealId: sheet.mealId })}
         onQuickAdd={() => sheet?.kind === 'add' && setSheet({ kind: 'quick', mealId: sheet.mealId, entry: null })}
         onNewProduct={(name) => sheet?.kind === 'add' && setSheet({ kind: 'product', mealId: sheet.mealId, product: null, name, entry: null })}
@@ -382,7 +387,8 @@ export default function DiaryPage() {
         mealId={sheet?.kind === 'amount' ? sheet.mealId : 1}
         meals={view.meals}
         onClose={() => setSheet(null)}
-        onEditProduct={(product) => sheet?.kind === 'amount' && setSheet({ kind: 'product', mealId: sheet.mealId, product, entry: sheet.entry })}
+        onBack={sheet?.kind === 'amount' && sheet.picked ? (product) => setSheet({ kind: 'add', mealId: sheet.mealId, resume: product }) : undefined}
+        onEditProduct={(product, addPiece) => sheet?.kind === 'amount' && setSheet({ kind: 'product', mealId: sheet.mealId, product, addPiece, entry: sheet.entry, picked: sheet.picked })}
       />
       <QuickAddSheet
         open={sheet?.kind === 'quick'}
@@ -399,8 +405,9 @@ export default function DiaryPage() {
         initialBrand={sheet?.kind === 'product' ? sheet.brand : undefined}
         initialUnit={sheet?.kind === 'product' ? sheet.unit : undefined}
         hint={sheet?.kind === 'product' ? sheet.hint : undefined}
+        addPiece={sheet?.kind === 'product' && sheet.addPiece}
         onClose={() => setSheet(null)}
-        onSaved={(product) => sheet?.kind === 'product' && setSheet({ kind: 'amount', mealId: sheet.mealId, product, entry: sheet.entry })}
+        onSaved={(product) => sheet?.kind === 'product' && setSheet({ kind: 'amount', mealId: sheet.mealId, product, entry: sheet.entry, picked: sheet.picked })}
       />
       <BarcodeScanner open={sheet?.kind === 'scan'} onClose={() => setSheet(null)} onCode={(code) => sheet?.kind === 'scan' && void onBarcode(code, sheet.mealId)} />
       <MealAiSheet

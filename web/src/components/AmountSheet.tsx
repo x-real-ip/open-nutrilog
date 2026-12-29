@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { DiaryEntry, EntryInput, Meal, Product } from '@shared/types.ts';
-import { quantityOf, scale, type EntryUnit } from '@shared/nutrition.ts';
+import { listServing, quantityOf, scale, type EntryUnit } from '@shared/nutrition.ts';
 import { api, newId, removeEntry, saveEntry } from '../api.ts';
 import { amountLabel, macroLine, parseNumber, previewEntry, sourceNote } from '../food.ts';
 import { useInfo } from '../App.tsx';
 import { kcal, kj, loggedForNote, num } from '../format.ts';
 import { t } from '../i18n.ts';
 import { SourceBadge } from './AddFoodSheet.tsx';
-import { IconBan, IconStar } from './Icons.tsx';
+import { IconBack, IconBan, IconStar } from './Icons.tsx';
 import { Sheet, toast } from './ui.tsx';
 
 /** The unit choice: grams/ml, or one of the product's servings. */
@@ -44,6 +44,7 @@ export function AmountSheet({
   mealId,
   meals,
   onClose,
+  onBack,
   onEditProduct,
 }: {
   open: boolean;
@@ -54,7 +55,10 @@ export function AmountSheet({
   mealId: number;
   meals: Meal[];
   onClose: () => void;
-  onEditProduct: (p: Product) => void;
+  /** Set when the product was picked in the add-food sheet: back to it, with the product as it is now. */
+  onBack?: (p: Product) => void;
+  /** `addPiece` starts with an empty serving for the weight of one piece. */
+  onEditProduct: (p: Product, addPiece?: boolean) => void;
 }) {
   const [product, setProduct] = useState<Product | null>(initialProduct);
   const [choice, setChoice] = useState<Choice>(() => initialChoice(initialProduct, entry));
@@ -141,13 +145,19 @@ export function AmountSheet({
   };
 
   const name = product?.name ?? entry?.name ?? '';
+  const back = onBack && (() => onBack((product ?? initialProduct)!));
   const base = product?.unit ?? (entry?.unit === 'ml' ? 'ml' : 'g');
 
   return (
-    <Sheet open={open} onClose={onClose} label={name}>
+    <Sheet open={open} onClose={onClose} onBack={back} label={name}>
       <div className="stack">
         <div className="spread" style={{ alignItems: 'flex-start' }}>
-          <div>
+          {back && (
+            <button className="icon-btn" aria-label={t('Back', 'Terug')} onClick={back}>
+              <IconBack />
+            </button>
+          )}
+          <div style={{ flex: 1, minWidth: 0 }}>
             <h2 style={{ margin: 0 }}>{name}</h2>
             <div className="muted small">
               {[product?.brand ?? entry?.brand].filter(Boolean).join(' · ')} <SourceBadge source={product?.source ?? entry?.source ?? null} />
@@ -209,6 +219,12 @@ export function AmountSheet({
             entry && <span className="muted">{entry.unit === 'serving' ? `× ${entry.servingLabel}` : entry.unit}</span>
           )}
         </div>
+
+        {product && product.source !== 'recipe' && !listServing(product) && (
+          <button className="link-btn" onClick={() => onEditProduct(product, true)}>
+            {t('Add the weight of one piece', 'Gewicht per stuk toevoegen')}
+          </button>
+        )}
 
         {nutrients && (
           <div className="panel nutri">

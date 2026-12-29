@@ -31,7 +31,10 @@ approach and adapt it. There is no shared package between the two repos; copying
   gets its range in `PROFILE_LIMITS` (sent along as `limits`), and the profile page shows it as a free field
   (`SettingNumber`) with an explanation, not as a set of preset buttons.
 - Nutrient maths (units, servings, totals) lives in `shared/nutrition.ts` and is used by both the server and the PWA,
-  so a queued entry shows the same numbers as after the server saved it. Don't duplicate it.
+  so a queued entry shows the same numbers as after the server saved it. Don't duplicate it. Which serving a product
+  list shows is `listServing` there; never guess a piece weight.
+- Sheets and the phone's back button: `useBackCloses` in `web/src/components/ui.tsx` keeps the browser history in step
+  with the open sheet. A sheet that can return to the one before it passes `onBack`; don't touch `history` elsewhere.
 - Diary entries are written with `PUT /api/diary/entries/:id` by an id the app makes, so the offline queue can retry
   safely. Entries keep a snapshot of name and nutrients; never recompute old entries from a changed product.
 

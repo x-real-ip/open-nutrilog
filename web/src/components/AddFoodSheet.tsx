@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { PicnicArticle, PicnicImport, Product, ProductLists, SavedMeal } from '@shared/types.ts';
 import { useInfo } from '../App.tsx';
 import { api } from '../api.ts';
-import { sourceLabel } from '../food.ts';
+import { servingEnergy, sourceLabel } from '../food.ts';
 import { kcal } from '../format.ts';
 import { t } from '../i18n.ts';
 import { IconPlus, IconStar } from './Icons.tsx';
@@ -21,14 +21,25 @@ const TABS = (picnic: boolean, meals: boolean): { id: Tab; label: string }[] => 
 ];
 
 /** Your recent Picnic deliveries (when linked): tapping one reads it into a product, or a draft to complete. */
-function PicnicList({ onPick, onDraft }: { onPick: (p: Product) => void; onDraft?: (d: NonNullable<PicnicImport['draft']>) => void }) {
-  const [articles, setArticles] = useState<PicnicArticle[] | null>(null);
+function PicnicList({
+  articles,
+  onLoaded,
+  onPick,
+  onDraft,
+}: {
+  /** Kept by the sheet, so coming back from a product shows them right away. */
+  articles: PicnicArticle[] | null;
+  onLoaded: (a: PicnicArticle[]) => void;
+  onPick: (p: Product) => void;
+  onDraft?: (d: NonNullable<PicnicImport['draft']>) => void;
+}) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => {
+    if (articles) return;
     api
       .picnicArticles()
-      .then((r) => setArticles(r.articles))
+      .then((r) => onLoaded(r.articles))
       .catch((e: Error) => setError(e.message));
   }, []);
   const pick = async (a: PicnicArticle) => {
@@ -112,7 +123,10 @@ export function SourceBadge({ source }: { source: Product['source'] | null }) {
   return <span className={`badge ${source}`}>{sourceLabel(source)}</span>;
 }
 
+/** A product in a list: the energy of one serving when it has one, with the energy per 100 g/ml behind it. */
 export function ProductRow({ product, onPick }: { product: Product; onPick: (p: Product) => void }) {
+  const serving = servingEnergy(product);
+  const per100 = `${kcal(product.per100.kcal)} / 100 ${product.unit}`;
   return (
     <button className={`list-row${product.preference === 'hidden' ? ' hidden-row' : ''}`} onClick={() => onPick(product)}>
       <div className="grow">
@@ -125,7 +139,8 @@ export function ProductRow({ product, onPick }: { product: Product; onPick: (p: 
           {product.name}
         </div>
         <div className="sub">
-          {[product.brand, `${kcal(product.per100.kcal)} / 100 ${product.unit}`].filter(Boolean).join(' · ')} <SourceBadge source={product.source} />
+          {[product.brand, serving ?? per100].filter(Boolean).join(' · ')}
+          {serving && <span className="faint"> · {per100}</span>} <SourceBadge source={product.source} />
         </div>
       </div>
     </button>
@@ -134,13 +149,15 @@ export function ProductRow({ product, onPick }: { product: Product; onPick: (p: 
 
 /**
  * Finding something to log: a search over all products, or one of your lists. Picking a product opens the amount
- * sheet; scanning, quick add and a new product are one tap away.
+ * sheet; scanning, quick add and a new product are one tap away. It remembers the search, the tab and the scroll
+ * position while it is closed: opened with `resume` (back from the amount sheet) it shows them again.
  */
 export function AddFoodSheet({
   open,
   title,
+  resume = null,
   onClose,
-  onPick,
+  onPick: pick,
   onScan,
   onQuickAdd,
   onNewProduct,
@@ -153,6 +170,8 @@ export function AddFoodSheet({
 }: {
   open: boolean;
   title: string;
+  /** The product you come back from, as it is now (you may have starred or edited it); null for a fresh start. */
+  resume?: Product | null;
   onClose: () => void;
   onPick: (p: Product) => void;
   /** Buttons are shown only for the handlers that are given (the recipe editor only picks products). */
@@ -180,9 +199,32 @@ export function AddFoodSheet({
   const [online, setOnline] = useState<'idle' | 'busy' | 'done'>('idle');
   const seq = useRef(0);
   const autoTimer = useRef<number | undefined>(undefined);
+  const [picnic, setPicnic] = useState<PicnicArticle[] | null>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const scrolled = useRef(0);
+  const scroller = () => content.current?.closest('.sheet') ?? null;
+
+  const onPick = (p: Product) => {
+    scrolled.current = scroller()?.scrollTop ?? 0;
+    pick(p);
+  };
+
+  useLayoutEffect(() => {
+    if (open && resume) scroller()?.scrollTo(0, scrolled.current);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
+    if (resume) {
+      setResults((cur) => cur?.map((p) => (p.id === resume.id || p.id === resume.overrideOf ? resume : p)) ?? null);
+      // Your lists may have changed too (a new favourite); without a connection they stay as they were.
+      api
+        .productLists()
+        .then(setLists)
+        .catch(() => {});
+      return;
+    }
+    setPicnic(null);
     setQuery('');
     setResults(null);
     setError(null);
@@ -210,12 +252,12 @@ export function AddFoodSheet({
     const q = query.trim();
     setOnline('idle');
     setError(null);
+    window.clearTimeout(autoTimer.current);
+    const n = ++seq.current;
     if (!q) {
       setResults(null);
       return;
     }
-    window.clearTimeout(autoTimer.current);
-    const n = ++seq.current;
     const timer = window.setTimeout(() => {
       api
         .search(q)
@@ -269,7 +311,7 @@ export function AddFoodSheet({
 
   return (
     <Sheet open={open} onClose={onClose} label={title} tall>
-      <div className="stack">
+      <div className="stack" ref={content}>
         <h2 style={{ margin: 0 }}>{title}</h2>
         <input
           className="input"
@@ -333,7 +375,7 @@ export function AddFoodSheet({
         )}
 
         {error && <p className="error">{error}</p>}
-        {tab === 'picnic' && !results && <PicnicList onPick={onPick} onDraft={onPicnicDraft} />}
+        {tab === 'picnic' && !results && <PicnicList articles={picnic} onLoaded={setPicnic} onPick={onPick} onDraft={onPicnicDraft} />}
         {tab === 'meals' && !results && onSavedMeal && <SavedMealList meals={savedMeals} onPick={onSavedMeal} onClose={onClose} />}
         {!listTab && !results ? null : shown.length > 0 ? (
           // Scrolling through the results puts the keyboard away, like other apps do.

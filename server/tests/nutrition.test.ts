@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { kcalFromMacros, quantityOf, scale, sumNutrients, type Nutrients } from '../../shared/nutrition.ts';
+import { kcalFromMacros, listServing, namesItsWeight, quantityOf, scale, sumNutrients, type Nutrients } from '../../shared/nutrition.ts';
 import { brandName, mapOff, normalizeBarcode } from '../services/off.ts';
 import { RateLimiter } from '../services/throttle.ts';
 import { queryWords } from '../services/products.ts';
@@ -92,6 +92,29 @@ test('brands: a name from the product API, or a tag from the search service', ()
   assert.equal(brandName(['albert-heijn', 'ah']), 'Albert Heijn');
   assert.equal(brandName(undefined), '');
   assert.equal(brandName([]), '');
+});
+
+test('the serving a list shows: the one logged last, else the first; never a whole Picnic pack by itself', () => {
+  const slice = { label: '1 slice', grams: 35 };
+  const loaf = { label: '1 loaf', grams: 800 };
+  const servings = [slice, loaf];
+  assert.equal(listServing({ source: 'custom', servings, lastUsed: null }), slice);
+  assert.equal(listServing({ source: 'custom', servings, lastUsed: { unit: 'serving', servingLabel: '1 loaf' } }), loaf);
+  assert.equal(listServing({ source: 'custom', servings, lastUsed: { unit: 'g', servingLabel: null } }), slice);
+  assert.equal(listServing({ source: 'custom', servings, lastUsed: { unit: 'serving', servingLabel: 'gone' } }), slice, 'a serving that was removed');
+  assert.equal(listServing({ source: 'nevo', servings: [], lastUsed: null }), null);
+  const pack = { label: '500 g', grams: 500 };
+  assert.equal(listServing({ source: 'off', servings: [pack], lastUsed: null }), pack);
+  assert.equal(listServing({ source: 'picnic', servings: [pack], lastUsed: null }), null);
+  assert.equal(listServing({ source: 'picnic', servings: [pack], lastUsed: { unit: 'serving', servingLabel: '500 g' } }), pack);
+  const can = { label: '1 × 300 ml', grams: 300 };
+  assert.equal(listServing({ source: 'picnic', servings: [can], lastUsed: null }), can);
+});
+
+test('a serving name that already gives the weight', () => {
+  for (const [label, grams] of [['30 g', 30], ['1 slice (35g)', 35], ['12,5 gram', 12.5], ['1 × 0.33 l', 330], ['25 cl', 250], ['1 liter', 1000]] as const)
+    assert.ok(namesItsWeight({ label, grams }), label);
+  for (const [label, grams] of [['1 slice', 35], ['2 slices (70 g)', 35], ['1 large', 1000], ['1 glas', 1]] as const) assert.equal(namesItsWeight({ label, grams }), false, label);
 });
 
 test('barcodes: digits only, 8 to 14 long', () => {

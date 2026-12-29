@@ -42,6 +42,9 @@ for (const lang of ['en', 'nl'] as const) {
     await sheet.getByLabel(T('Search foods', 'Zoek een product')).fill(T('testhav', 'testhav'));
     await sheet.getByRole('button', { name: new RegExp(T('Test oats', 'Testhavermout')) }).click();
     await expect(sheet.getByRole('heading', { name: T('Test oats', 'Testhavermout') })).toBeVisible();
+    // From a product back goes to the search first, then to the diary (back-to-search.spec.ts has the details).
+    await page.goBack();
+    await expect(sheet.getByLabel(T('Search foods', 'Zoek een product'))).toHaveValue('testhav');
     await page.goBack();
     await expect(sheet).toHaveCount(0);
     await expect(page).toHaveURL(/\/diary$/);

@@ -37,6 +37,7 @@ export function ProductForm({
   initialBrand,
   initialUnit,
   hint,
+  addPiece = false,
   onClose,
   onSaved,
 }: {
@@ -49,6 +50,8 @@ export function ProductForm({
   initialUnit?: 'g' | 'ml';
   /** Text to copy values from, e.g. Picnic's "Voedingswaarde" section, shown above the values. */
   hint?: { title: string; text: string | null } | null;
+  /** Start with a serving for one piece, ready to type its weight. */
+  addPiece?: boolean;
   onClose: () => void;
   onSaved: (p: Product) => void;
 }) {
@@ -64,6 +67,7 @@ export function ProductForm({
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
   const [fromLabel, setFromLabel] = useState(false);
+  const servingsField = useRef<HTMLDivElement>(null);
   const labelInput = useRef<HTMLInputElement>(null);
   const info = useInfo();
 
@@ -75,10 +79,16 @@ export function ProductForm({
     setBarcode(product?.barcode ?? initialBarcode ?? '');
     setUnit(product?.unit ?? initialUnit ?? 'g');
     setValues(toTexts(product?.per100 ?? null));
-    setServings((product?.servings ?? []).map((s) => ({ label: s.label, grams: num(s.grams, 1) })));
+    // The piece goes first: lists and the amount sheet start at the first serving.
+    setServings([...(addPiece ? [{ label: t('1 piece', '1 stuk'), grams: '' }] : []), ...(product?.servings ?? []).map((s) => ({ label: s.label, grams: num(s.grams, 1) }))]);
     setError(null);
     setFromLabel(false);
-  }, [open, product, initialName, initialBarcode, initialBrand, initialUnit, nl]);
+  }, [open, product, initialName, initialBarcode, initialBrand, initialUnit, addPiece, nl]);
+
+  const pieceShown = open && addPiece && servings.length > 0;
+  useEffect(() => {
+    if (pieceShown) servingsField.current?.querySelector<HTMLInputElement>('input.num')?.focus();
+  }, [pieceShown]);
 
   const parsed = Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, parseNumber(values[k])])) as Record<NutrientKey, number | null>;
   const kcalOk = parsed.kcal !== null && parsed.kcal >= 0 && parsed.kcal <= 1000;
@@ -256,7 +266,7 @@ export function ProductForm({
           </p>
         )}
 
-        <div className="field">
+        <div className="field" ref={servingsField}>
           <span>{t('Servings', 'Porties')}</span>
           {servings.map((s, i) => (
             <div key={i} className="row">
