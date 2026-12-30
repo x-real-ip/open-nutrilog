@@ -86,6 +86,19 @@ for (const lang of ['en', 'nl'] as const) {
     await expect(page.getByLabel(T('Energy balance', 'Energiebalans'))).toContainText(
       T('Energy balance (eaten minus burned, over the complete days): +678 kcal.', 'Energiebalans (gegeten min verbruikt, over de volledige dagen): +678 kcal.'),
     );
+    // Ticking today as complete gives tomorrow's target right away: today 1800, eaten 1700, so 100 more.
+    await request.put(`/api/diary/entries/${crypto.randomUUID()}`, {
+      data: { day: today, mealId: 3, productId: null, amount: 1700, unit: 'kcal', quick: { name: 'Vandaag', kcal: 1700, protein: 100, carbs: null, fat: null } },
+    });
+    await page.goto('/diary');
+    const tomorrow = page.getByRole('status', { name: T('Tomorrow’s target', 'Doel van morgen') });
+    const tick = page.getByRole('checkbox', { name: T('I logged everything this day', 'Ik heb deze dag alles gelogd') });
+    await expect(tick).not.toBeChecked();
+    await expect(tomorrow).toHaveCount(0);
+    await tick.click();
+    await expect(tomorrow).toContainText(T('Tomorrow’s target: 2200 kcal. That is 100 kcal more', 'Doel van morgen: 2200 kcal. Dat is 100 kcal meer'));
+    await page.goto(`/diary/${addDays(today, 1)}`);
+    await expect(page.getByRole('region', { name: T('Total of the day', 'Totaal van de dag') })).toContainText('2200 kcal');
     await page.goto('/today');
     await page.getByRole('link', { name: T('How your target is built', 'Hoe je doel is opgebouwd') }).click();
     await expect(page.getByText(T('Your own target: 2100 kcal a day', 'Je eigen doel: 2100 kcal per dag'), { exact: false })).toBeVisible();
