@@ -93,6 +93,10 @@ approach and adapt it. There is no shared package between the two repos; copying
   compound. The next day (`carryNextDay`) is measured against the target the day before was shown (with its own carry),
   so making up evens out; it chains from the first complete day after a gap, at most `CARRY_CHAIN_DAYS` back, so
   `targetFor()` and `daySummaries()` give the same number. `dayTargets.ts` only gathers those days.
+  Making up starts from the day's own target after the floor, and `carryKcal` is what it really moved: when the
+  own target is already at the floor, eating over takes nothing off, and the texts say so.
+  Today counts for the days after it as soon as it is ticked as complete (both modes); the reports and the adaptive
+  maintenance still leave today out.
 - The total balance (`sumBalance` in `targets.ts`, `GET /api/balance`) covers every day ticked as complete, against what the
   day burns, never against the target. It is added up on every read and not stored.
 - An own macro split (`macroSplit`, whole % adding up to 100) replaces protein per kg and carb cycling, and applies to the

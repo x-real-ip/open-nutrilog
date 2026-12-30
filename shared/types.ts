@@ -327,6 +327,8 @@ export interface DayTarget {
   floorHit: boolean;
   /** Making up for earlier days (next day or weekly average), when it is on. */
   carry: { mode: 'week' | 'day'; balance: number; daysLeft: number; perDay: number; capped: boolean; max: number } | null;
+  /** What that really moved this day (kcal): less than `carry.perDay` when the floor holds it back. */
+  carryKcal: number;
   workout: { minutes: number; source: 'finished' | 'in_progress' | 'planned' } | null;
   steps: TargetStep[];
 }

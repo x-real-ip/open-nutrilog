@@ -547,10 +547,36 @@ test('next day: over or under yesterday\'s target moves today, up to your limit,
   const week = (await call('GET', `/api/week-report?day=${d(5)}`)).body;
   assert.equal(week.days.find((x: any) => x.date === d(5)).targetKcal, 1782);
 
-  // Today follows yesterday once it is over; tomorrow doesn't yet (today isn't finished).
+  // Today follows yesterday; tomorrow follows today as soon as today is ticked as complete, not before.
   await eat(addDays(today, -1), 1500);
   assert.equal((await kcalOn(today)).kcal, 2182);
-  await eat(today, 4000);
-  assert.equal((await kcalOn(addDays(today, 1))).carry, null);
-  assert.equal((await kcalOn(addDays(today, 1))).kcal, 1982);
+  const tomorrow = addDays(today, 1);
+  await eat(today, 4000, 100, 'x', false);
+  assert.equal((await kcalOn(tomorrow)).carry, null);
+  assert.equal((await kcalOn(tomorrow)).kcal, 1982);
+  await call('PUT', `/api/days/${today}/mark`, { complete: true });
+  assert.equal((await kcalOn(today)).kcal, 2182, 'ticking today leaves its own target alone');
+  assert.deepEqual((await kcalOn(tomorrow)).carry, { mode: 'day', balance: 4000 - 2182, daysLeft: 1, perDay: -200, capped: true, max: 200 });
+  assert.equal((await kcalOn(tomorrow)).kcal, 1782);
+  assert.equal((await kcalOn(addDays(today, 2))).carry, null, 'tomorrow is not finished');
+  // Unticking takes it back.
+  await call('PUT', `/api/days/${today}/mark`, { complete: false });
+  assert.equal((await kcalOn(tomorrow)).kcal, 1982);
+});
+
+test('weekly average: today counts for the days after it as soon as it is ticked as complete', async () => {
+  await call('PUT', '/api/profile', { ...spec, carryMode: 'week', carryMaxKcal: 300 });
+  const tomorrow = addDays(today, 1);
+  const carryOn = async (day: string) => (await call('GET', `/api/targets/${day}`)).body.target.carry;
+  await eat(today, 2082, 100, 'x', false); // 100 over
+  const before = await carryOn(today);
+  assert.equal((await carryOn(tomorrow)).balance, 0, 'not ticked: nothing to make up for');
+  await call('PUT', `/api/days/${today}/mark`, { complete: true });
+  assert.deepEqual(await carryOn(today), before, 'today itself stays as it was');
+  const next = await carryOn(tomorrow);
+  if (weekStart(tomorrow) === weekStart(today)) {
+    // Spread over tomorrow through Sunday.
+    const left = before.daysLeft - 1;
+    assert.deepEqual([next.balance, next.daysLeft, next.perDay], [100, left, Math.round(-100 / left)]);
+  } else assert.deepEqual([next.balance, next.daysLeft], [0, 7], 'a new week starts fresh');
 });

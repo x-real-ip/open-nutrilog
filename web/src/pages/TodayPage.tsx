@@ -188,7 +188,7 @@ export default function TodayPage() {
               )}
             </div>
           </div>
-          {profile && profile.carryMode !== 'off' && <CarryNotice carry={goal.carry} mode={profile.carryMode} floorHit={goal.floorHit} />}
+          {profile && profile.carryMode !== 'off' && <CarryNotice carry={goal.carry} mode={profile.carryMode} applied={goal.carryKcal} />}
           <div className="macros">
             <MacroBar label={t('Protein', 'Eiwit')} eaten={eaten.protein} target={goal.proteinG} color="var(--macro-protein)" />
             <MacroBar label={t('Carbohydrates', 'Koolhydraten')} eaten={eaten.carbs} target={goal.carbsG} color="var(--macro-carbs)" />
@@ -375,7 +375,7 @@ function EnergyBalance({ goal, eaten }: { goal: DayTarget; eaten: number }) {
  * What came along from earlier days, whenever making up is on: yesterday (next day) or this week so far (weekly
  * average), also when nothing moved and why.
  */
-function CarryNotice({ carry, mode, floorHit }: { carry: DayTarget['carry']; mode: 'day' | 'week'; floorHit: boolean }) {
+function CarryNotice({ carry, mode, applied }: { carry: DayTarget['carry']; mode: 'day' | 'week'; applied: number }) {
   const label = mode === 'day' ? t('Next day', 'Volgende dag') : t('Weekly average', 'Weekgemiddelde');
   const text = () => {
     if (!carry)
@@ -384,18 +384,23 @@ function CarryNotice({ carry, mode, floorHit }: { carry: DayTarget['carry']; mod
         'Niets meegenomen van gisteren: die dag is niet gelogd of niet als compleet aangevinkt.',
       );
     const over = carry.balance > 0;
-    const moved = Math.abs(carry.perDay);
+    // What really moved: the floor (resting energy minus what you allow below it) can hold part or all of it back.
+    const moved = Math.abs(applied);
+    const isHeld = applied !== carry.perDay;
     const amount = Math.abs(carry.balance);
     const cap = carry.capped
       ? carry.mode === 'day'
         ? t(` At most ${carry.max} kcal moves to the next day; the rest is let go.`, ` Er gaat hoogstens ${carry.max} kcal mee naar de volgende dag; de rest laten we gaan.`)
         : t(` At most ${carry.max} kcal a day; the rest is let go.`, ` Maximaal ${carry.max} kcal per dag; de rest laten we gaan.`)
       : '';
-    // Less today, but the floor (resting energy minus what you allow below it) holds part or all of it back.
-    const held =
-      floorHit && carry.perDay < 0
-        ? t(' Your target doesn’t go lower than the most you allow below your resting energy, so not all of it applies.', ' Je doel gaat niet lager dan wat je onder je ruststofwisseling toestaat, dus niet alles gaat eraf.')
-        : '';
+    if (isHeld && applied === 0) {
+      const eaten =
+        carry.mode === 'day'
+          ? t(`Yesterday you ate ${amount} kcal more than your target.`, `Gisteren at je ${amount} kcal meer dan je doel.`)
+          : t(`Weekly average: this week you ate ${amount} kcal more than your targets so far.`, `Weekgemiddelde: deze week at je tot nu toe ${amount} kcal meer dan je doelen.`);
+      return eaten + t(' Your target is already at its floor, so nothing comes off today.', ' Je doel zit al op de ondergrens, dus er gaat vandaag niets af.');
+    }
+    const held = isHeld ? t(' Your target doesn’t go below its floor, so the rest doesn’t come off.', ' Je doel gaat niet onder de ondergrens, dus de rest gaat er niet af.') : '';
     if (carry.mode === 'day') {
       if (carry.balance === 0) return t('Yesterday you ate exactly your target, so nothing is carried over.', 'Gisteren at je precies je doel, dus er wordt niets meegenomen.');
       return (

@@ -260,12 +260,13 @@ export const CARRY_CHAIN_DAYS = 28;
 /**
  * Next day: each complete day before `day` moves the next one's target by what it ate over or under the target it
  * was shown (so with its own carry). The chain starts on the first complete day after a gap (a day not logged, or
- * not ticked as complete), at most 28 days back, and only finished days (before today) count. Only gathers;
- * carryNextDay() works out each step. null: the day before doesn't count (still going, not logged, not ticked as complete).
+ * not ticked as complete), at most 28 days back. Today counts as soon as it is ticked as complete, so tomorrow follows
+ * right away; days ahead never count. Only gathers; carryNextDay() works out each step. null: the day before doesn't
+ * count (still to come, not logged, not ticked as complete).
  */
 function nextDayCarry(day: string, now: string, eaten: (d: string) => number | null, targetKcal: (d: string, carry: Carry | null) => number, max: number): Carry | null {
   const prev = addDays(day, -1);
-  if (prev >= now || eaten(prev) === null) return null;
+  if (prev > now || eaten(prev) === null) return null;
   const limit = addDays(day, -CARRY_CHAIN_DAYS);
   let start = prev;
   while (start > limit && eaten(addDays(start, -1)) !== null) start = addDays(start, -1);
@@ -275,13 +276,15 @@ function nextDayCarry(day: string, now: string, eaten: (d: string) => number | n
 }
 
 /**
- * The weekly average for a day: the days of its week before it (or before today, for a day still to come) with
- * their own targets and what was eaten. Only gathers; carryOver() works it out.
+ * The weekly average for a day: the days of its week before it (for a day still to come: the finished ones, so today
+ * too once it is ticked as complete) with their own targets and what was eaten. Only gathers; carryOver() works it out.
  */
 function carryFrom(day: string, now: string, baseKcal: Map<string, number>, eaten: (d: string) => number | null, max: number): Carry {
   const start = weekStart(day);
-  // From the day itself when it has passed, else from today; a week still to come starts fresh on its Monday.
-  const ref = day < now ? day : now < start ? start : now;
+  // The first day that isn't finished: today, or tomorrow once today is ticked as complete.
+  const open = eaten(now) === null ? now : addDays(now, 1);
+  // From the day itself when all before it is finished, else from the open day; a week still to come starts fresh on its Monday.
+  const ref = day < open ? day : open < start ? start : open;
   const past: CarryDay[] = [];
   for (let d = start; d < ref; d = addDays(d, 1)) {
     const b = baseKcal.get(d);
@@ -323,9 +326,9 @@ export async function targetFor(
   const activities = (await activitiesBetween(p, day, day, now)).get(day) ?? [];
   let carry: Carry | null = null;
   if (p.carryMode === 'day') {
-    // The days before it, back as far as a chain can reach; only finished ones.
+    // The days before it, back as far as a chain can reach; up to today (which counts once ticked as complete).
     const from = addDays(day, -CARRY_CHAIN_DAYS);
-    const end = addDays(day <= now ? day : now, -1);
+    const end = day <= now ? addDays(day, -1) : now;
     if (from <= end) {
       const marks = await getMarks(from, end);
       const workouts = await workoutsBetween(p, from, end, marks);
@@ -334,7 +337,8 @@ export async function targetFor(
   } else if (p.carryMode === 'week') {
     // The earlier days of the same week share this day's maintenance.
     const start = weekStart(day);
-    const end = addDays(day < now ? day : now < start ? start : now, -1);
+    // Up to today, which counts once ticked as complete; nothing yet for a week still to come.
+    const end = day <= now ? addDays(day, -1) : now < start ? addDays(start, -1) : now;
     const marks = await getMarks(start, end);
     const workouts = await workoutsBetween(p, start, end, marks);
     const moved = await activitiesBetween(p, start, end, now);

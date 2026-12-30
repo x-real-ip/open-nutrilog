@@ -112,6 +112,23 @@ test('safety floor: the target never goes below the BMR, with an explanation', (
   assert.match(t.steps.find((s) => s.id === 'floor')!.text.nl, /ruststofwisseling/);
 });
 
+test('making up starts from the target held at the floor, and says what really moved', () => {
+  // 1 %/week: 1542, held at 1630 (100 below the BMR of 1730).
+  const held = { ...cut, ratePctPerWeek: 1, maxBelowBmrKcal: 100 };
+  const over = dailyTarget(man, held, { carry: carryNextDay(1630, 1830, 300) });
+  assert.deepEqual([over.kcal, over.carryKcal, over.floorHit], [1630, 0, true]);
+  assert.match(over.steps.find((s) => s.id === 'carry')!.text.nl, /al op de ondergrens, dus er gaat niets af/);
+  assert.equal(over.steps.filter((s) => s.id === 'floor').length, 1);
+  // Eating under counts in full, on top of the floor.
+  const under = dailyTarget(man, held, { carry: carryNextDay(1630, 1430, 300) });
+  assert.deepEqual([under.kcal, under.carryKcal, under.floorHit], [1830, 200, false]);
+  // Room for part of it: 1542 to 1530.
+  const part = dailyTarget(man, { ...held, maxBelowBmrKcal: 200 }, { carry: carryNextDay(1542, 1842, 300) });
+  assert.deepEqual([part.kcal, part.carryKcal, part.floorHit], [1530, -12, true]);
+  assert.match(part.steps.find((s) => s.id === 'carry')!.text.en, /12 kcal comes off/);
+  assert.ok(part.steps.findIndex((s) => s.id === 'floor') > part.steps.findIndex((s) => s.id === 'carry'));
+});
+
 test('below the BMR: as far as you allow, and making up for other days moves the target both ways', () => {
   // 1 %/week: 2422 − 880 = 1542, 188 below the BMR of 1730.
   const fast = { ...cut, ratePctPerWeek: 1 };

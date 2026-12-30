@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import type { DiaryEntry, Meal, Product } from '@shared/types.ts';
+import type { DayTarget, DiaryEntry, Meal, Product } from '@shared/types.ts';
 import { sumNutrients } from '@shared/nutrition.ts';
 import { useInfo } from '../App.tsx';
 import { api, ApiError, logSavedMeal, onQueueChange, pendingCount, withPending } from '../api.ts';
@@ -48,6 +48,32 @@ type SheetState =
   | { kind: 'delete'; entryIds: string[] }
   | null;
 
+/** Tomorrow's target once today is ticked as complete, with what making up for other days moved. */
+function TomorrowNote({ target }: { target: DayTarget }) {
+  const { carry, carryKcal } = target;
+  const moved = Math.abs(carryKcal);
+  return (
+    <p className="notice small" role="status" aria-label={t('Tomorrow’s target', 'Doel van morgen')} style={{ margin: 0 }}>
+      {t(`Tomorrow’s target: ${kcal(target.kcal)}.`, `Doel van morgen: ${kcal(target.kcal)}.`)}{' '}
+      {!carry ? (
+        // With a complete today there is always a carry when making up is on.
+        <>
+          {t('What you ate today doesn’t change it: making up for other days is off.', 'Wat je vandaag at, verandert dat niet: verrekenen staat uit.')}{' '}
+          <Link to="/profile">{t('Turn it on in your profile', 'Zet het aan in je profiel')}</Link>
+        </>
+      ) : carryKcal !== 0 ? (
+        carryKcal < 0
+          ? t(`That is ${moved} kcal less, to make up for what you ate over your target.`, `Dat is ${moved} kcal minder, omdat je boven je doel at.`)
+          : t(`That is ${moved} kcal more, to make up for what you ate under your target.`, `Dat is ${moved} kcal meer, omdat je onder je doel at.`)
+      ) : carry.perDay !== 0 ? (
+        t('You ate over your target, but tomorrow’s is already at its floor, so nothing comes off.', 'Je at boven je doel, maar dat van morgen zit al op de ondergrens, dus er gaat niets af.')
+      ) : (
+        t('There is nothing to make up for.', 'Er is niets te verrekenen.')
+      )}
+    </p>
+  );
+}
+
 /** One day of the diary. "Today" comes from the server, so it follows the profile's time zone. */
 export default function DiaryPage() {
   const info = useInfo();
@@ -56,6 +82,9 @@ export default function DiaryPage() {
   const day = params.day && DAY.test(params.day) ? params.day : info.today;
   const { data, error, loading, reload } = useLoad(() => api.day(day), [day]);
   const goal = useLoad(() => api.target(day), [day]);
+  // Ticking today as complete sets tomorrow's target; shown under the tick. Loaded apart, so the diary never waits for it.
+  const tomorrow = addDaysTo(info.today, 1);
+  const next = useLoad(() => (day === info.today ? api.target(tomorrow).catch(() => null) : Promise.resolve(null)), [day, info.today]);
   // Loaded apart from the day, so the diary never waits for it; a failure just shows no suggestions.
   const suggestions = useLoad(() => api.suggestions(day).catch(() => null), [day]);
   const [sheet, setSheet] = useState<SheetState>(null);
@@ -71,8 +100,9 @@ export default function DiaryPage() {
       onQueueChange(() => {
         setTick((n) => n + 1);
         void reload();
+        void next.reload();
       }),
-    [day],
+    [day, info.today],
   );
 
   if (loading && !data) return <Loading />;
@@ -332,6 +362,7 @@ export default function DiaryPage() {
               onChange={async (e) => {
                 try {
                   goal.setData(await api.setMark(day, { complete: e.target.checked }));
+                  void next.reload();
                 } catch (err) {
                   toast((err as Error).message);
                 }
@@ -345,6 +376,7 @@ export default function DiaryPage() {
             </span>
           </label>
         )}
+        {diff === 0 && goal.data?.mark.complete && data.entries.length > 0 && next.data?.target && <TomorrowNote target={next.data.target} />}
       </section>
 
       <AddFoodSheet
