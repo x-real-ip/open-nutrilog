@@ -20,6 +20,7 @@ import {
   type DayIntake,
   type TargetSettings,
   sumBalance,
+  weightPeriods,
 } from '../services/targets.ts';
 
 const man: Body = { sex: 'male', age: 40, heightCm: 180, weightKg: 80 };
@@ -441,4 +442,34 @@ test('total balance: added up, in kg, and the day each full 7700 kcal was reache
   const bulk = sumBalance([day(1, -1000), day(2, 16400), day(3, 500)])!;
   assert.deepEqual(bulk.steps, [{ kcal: 7700, date: '2026-11-02' }, { kcal: 15400, date: '2026-11-02' }]);
   assert.equal(bulk.toNextKcal, 7200);
+});
+
+test('losing or gaining: the scale decides, per period; the calories only without weigh-ins', () => {
+  const now = '2026-12-31';
+  const on = (n: number) => new Date(Date.parse(`${now}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
+  const weigh = (from: number, to: number, kg: (n: number) => number) => Array.from({ length: from - to + 1 }, (_, i) => ({ date: on(from - i), kg: kg(from - i) }));
+  const eat = (from: number, to: number, balance: number) => Array.from({ length: from - to + 1 }, (_, i) => ({ date: on(from - i), eatenKcal: 2500 + balance, burnKcal: 2500 }));
+
+  assert.deepEqual(weightPeriods(now, [], []), [{ id: '4w', direction: null, source: null, scale: null, calories: null }]);
+
+  // Half a year of 0.07 kg a day down, then four weeks flat: stable now, down over everything.
+  const p = weightPeriods(now, weigh(200, 0, (n) => 80 + Math.max(0, n - 60) * 0.07), eat(200, 1, -500));
+  assert.deepEqual(p.map((x) => [x.id, x.direction, x.source]), [['4w', 'stable', 'scale'], ['3m', 'down', 'scale'], ['all', 'down', 'scale']]);
+  assert.equal(p[2].scale!.from, on(200));
+  assert.deepEqual(p[0].calories, { days: 27, perDayKcal: -500, perWeekKg: -0.45 });
+
+  // The scale wins when the diary says otherwise; gaps in the diary leave the average alone.
+  const up = weightPeriods(now, weigh(28, 0, (n) => 82 - n * 0.05), eat(20, 11, -300));
+  assert.equal(up.length, 1, 'longer periods hold nothing more');
+  assert.deepEqual([up[0].direction, up[0].calories!.days, up[0].calories!.perDayKcal], ['up', 10, -300]);
+
+  // Without weigh-ins the calories tell; fewer than 7 days say nothing.
+  assert.deepEqual(weightPeriods(now, [], eat(10, 1, 300)).map((x) => [x.direction, x.source]), [['up', 'calories']]);
+  assert.equal(weightPeriods(now, [], eat(10, 1, 50))[0].direction, 'stable');
+  assert.equal(weightPeriods(now, weigh(5, 0, () => 80), eat(6, 1, 300))[0].direction, null);
+
+  // Nothing recent: only the longer periods know. An old weigh-in isn't the start of the last 4 weeks.
+  const old = weightPeriods(now, weigh(150, 120, (n) => 70 + n * 0.1), []);
+  assert.deepEqual(old.map((x) => [x.id, x.direction]), [['4w', null], ['all', 'down']]);
+  assert.equal(weightPeriods(now, [{ date: on(150), kg: 90 }, { date: on(3), kg: 80 }], [])[0].scale, null);
 });

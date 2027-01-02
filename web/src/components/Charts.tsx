@@ -185,7 +185,9 @@ export function LineChart({
   const span = rawMax - rawMin;
   const stepSize = span < 8 ? 1 : span < 40 ? 5 : span < 400 ? 50 : 100;
   const pad = Math.max(stepSize / 2, span * 0.15);
-  const min = Math.max(0, Math.floor((rawMin - pad) / stepSize) * stepSize);
+  // Below zero only for values that go there themselves (a balance), not because of the padding.
+  const low = Math.floor((rawMin - pad) / stepSize) * stepSize;
+  const min = rawMin < 0 ? low : Math.max(0, low);
   const max = Math.ceil((rawMax + pad) / stepSize) * stepSize;
   const timed = xs && xs.length === data.length && data.length > 1 && xs[xs.length - 1] > xs[0];
   const x = (i: number) =>

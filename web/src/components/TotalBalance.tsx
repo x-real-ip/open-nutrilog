@@ -1,7 +1,7 @@
-import { api } from '../api.ts';
+import type { BalanceResponse } from '@shared/types.ts';
 import { dateWithYear, kcal, kg, num, signed } from '../format.ts';
 import { t } from '../i18n.ts';
-import { ErrorState, useLoad } from './ui.tsx';
+import { LineChart } from './Charts.tsx';
 
 const whole = (x: number) => num(x, 0);
 /** How many reached steps of 7700 kcal are listed; the rest is folded away. */
@@ -23,12 +23,9 @@ function Steps({ steps }: { steps: { kcal: number; date: string }[] }) {
 }
 
 /** Eaten against burned over all days ticked as complete, and when each 7700 kcal (about 1 kg) was reached. */
-export function TotalBalance() {
-  const { data, error, reload } = useLoad(() => api.balance(), []);
+export function TotalBalance({ data }: { data: BalanceResponse }) {
   const title = t('Total calorie balance', 'Totale caloriebalans');
-  if (error && !data) return <ErrorState message={error} onRetry={reload} />;
-  if (!data) return null;
-  const { total, missing, trainingUnknown } = data;
+  const { total, line, missing, trainingUnknown } = data;
   if (!total)
     return (
       <section className="section stack" aria-label={title}>
@@ -73,6 +70,19 @@ export function TotalBalance() {
           ? t(`You ate ${amount} less than you burned${weight}.`, `Je at ${amount} minder dan je verbruikte${weight}.`)
           : t(`You ate ${amount} more than you burned${weight}.`, `Je at ${amount} meer dan je verbruikte${weight}.`)}
       </p>
+      {line.length > 1 && (
+        <LineChart
+          title={t('Balance day by day, added up', 'Balans van dag tot dag, opgeteld')}
+          sub={t('In kg, at 7700 kcal per kg. Going down: you eat less than you burn.', 'In kg, met 7700 kcal per kg. Omlaag: je eet minder dan je verbruikt.')}
+          unit=" kg"
+          data={line.map((d) => ({
+            label: dateWithYear(d.date),
+            value: d.totalKcal / 7700,
+            detail: t(`${signed(d.balanceKcal, kcal)} that day, ${signed(d.totalKcal, kcal)} in total`, `${signed(d.balanceKcal, kcal)} die dag, ${signed(d.totalKcal, kcal)} in totaal`),
+          }))}
+          xs={line.map((d) => Date.parse(`${d.date}T00:00:00Z`))}
+        />
+      )}
       <div className="stack" style={{ gap: 6 }}>
         <div className="meter" role="meter" aria-valuenow={7700 - total.toNextKcal} aria-valuemin={0} aria-valuemax={7700} aria-label={t('Towards the next 7700 kcal', 'Op weg naar de volgende 7700 kcal')}>
           <span style={{ width: `${((7700 - total.toNextKcal) / 7700) * 100}%` }} />

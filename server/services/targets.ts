@@ -6,8 +6,9 @@
 // 0.5 %/week → BMR 1730, base 2422, cut −440, rest day 1982 kcal; a 45-minute workout at MET 5.0 adds 240 → 2222;
 // protein 2.0 g/kg = 160 g.
 import { macroGrams } from '../../shared/nutrition.ts';
-import type { MacroSplit } from '../../shared/types.ts';
+import type { MacroSplit, WeightPeriod } from '../../shared/types.ts';
 import { formatNumber, loc, type Localized } from '../i18n.ts';
+import { addDays } from './days.ts';
 
 export type Sex = 'male' | 'female';
 export type Phase = 'cut' | 'maintain' | 'bulk';
@@ -769,4 +770,48 @@ export function sumBalance(days: { date: string; eatenKcal: number; burnKcal: nu
     steps: reached.map((date, i) => ({ kcal: direction * (i + 1) * KCAL_PER_KG, date })),
     toNextKcal: (reached.length + 1) * KCAL_PER_KG - Math.abs(balanceKcal),
   };
+}
+
+// ---------- Losing or gaining ----------
+
+/** A smaller change of the trend weight over a period than this is noise (water, a meal): the weight is stable. */
+const STABLE_KG = 0.3;
+/** The same for the average calorie balance a day, used only without enough weigh-ins. */
+const STABLE_KCAL = 100;
+/** The least a period needs: a week between the first and last weigh-in, a week of complete days. */
+const MIN_PERIOD_DAYS = 7;
+/** A weigh-in this long before the period still says what you weighed when it started. */
+const START_SLACK_DAYS = 14;
+
+/**
+ * Losing or gaining, over the last 4 weeks, 3 months and everything. The scale decides: it also sees the days that
+ * weren't logged. The calories are an average per complete day, so gaps in the diary don't pull the comparison off. A
+ * longer period that holds nothing more than the one before it is left out. Weigh-ins and days are oldest first.
+ */
+export function weightPeriods(now: string, weights: WeighIn[], days: { date: string; eatenKcal: number; burnKcal: number }[]): WeightPeriod[] {
+  const trend = ewma(weights);
+  const round = (x: number, f: number) => Math.round(x * f) / f + 0; // + 0: never −0
+  const out: WeightPeriod[] = [];
+  for (const [id, length] of [['4w', 28], ['3m', 91], ['all', null]] as const) {
+    const from = length === null ? '' : addDays(now, -length);
+    const earliest = length === null ? '' : addDays(from, -START_SLACK_DAYS);
+    let first = weights.findIndex((w) => w.date > from);
+    const last = weights.length - 1;
+    let scale: WeightPeriod['scale'] = null;
+    if (first >= 0) {
+      if (first > 0 && weights[first - 1].date >= earliest) first--;
+      const span = daysBetween(weights[first].date, weights[last].date);
+      const change = trend[last] - trend[first];
+      if (span >= MIN_PERIOD_DAYS) scale = { from: weights[first].date, to: weights[last].date, changeKg: round(change, 10), perWeekKg: round((change / span) * 7, 100) };
+    }
+    const counted = days.filter((d) => d.date > from);
+    const perDay = counted.reduce((s, d) => s + d.eatenKcal - d.burnKcal, 0) / Math.max(1, counted.length);
+    const calories = counted.length >= MIN_PERIOD_DAYS ? { days: counted.length, perDayKcal: round(perDay, 1), perWeekKg: round((perDay * 7) / KCAL_PER_KG, 100) } : null;
+    const way = (x: number, stable: number) => (Math.abs(x) < stable ? ('stable' as const) : x < 0 ? ('down' as const) : ('up' as const));
+    const direction = scale ? way(scale.changeKg, STABLE_KG) : calories ? way(calories.perDayKcal, STABLE_KCAL) : null;
+    const prev = out.at(-1);
+    if (prev && prev.scale?.from === scale?.from && prev.calories?.days === calories?.days) continue;
+    out.push({ id, direction, source: scale ? 'scale' : calories ? 'calories' : null, scale, calories });
+  }
+  return out;
 }

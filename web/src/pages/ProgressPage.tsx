@@ -5,6 +5,7 @@ import { useInfo } from '../App.tsx';
 import { api } from '../api.ts';
 import { BarChart, LineChart } from '../components/Charts.tsx';
 import { TotalBalance } from '../components/TotalBalance.tsx';
+import { WeightDirection } from '../components/WeightDirection.tsx';
 import { ErrorState, Loading, toast, useLoad } from '../components/ui.tsx';
 import { parseNumber } from '../food.ts';
 import { addDaysTo, dateWithYear, grams, kcal, kg, num, shortDate, signed } from '../format.ts';
@@ -79,6 +80,8 @@ export default function ProgressPage() {
   const info = useInfo();
   const [range, setRange] = useState(28);
   const { data, error, loading, reload } = useLoad(() => Promise.all([api.progress(range), api.bodyWeights()]), [range]);
+  // Loaded apart (it goes through every day), so the page doesn't wait for it.
+  const balance = useLoad(() => api.balance(), []);
   const [weight, setWeight] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -97,6 +100,7 @@ export default function ProgressPage() {
       setWeight('');
       toast(t('Weight saved', 'Gewicht opgeslagen'));
       void reload();
+      void balance.reload();
     } catch (err) {
       toast((err as Error).message);
     } finally {
@@ -109,6 +113,7 @@ export default function ProgressPage() {
     try {
       await api.deleteBodyWeight(id);
       void reload();
+      void balance.reload();
     } catch (err) {
       toast((err as Error).message);
     }
@@ -126,6 +131,8 @@ export default function ProgressPage() {
           {t('Weekly report', 'Weekoverzicht')}
         </Link>
       </div>
+
+      {balance.data && <WeightDirection periods={balance.data.periods} />}
 
       <section className="section stack" aria-label={t('Body weight', 'Lichaamsgewicht')}>
         <div className="spread">
@@ -172,7 +179,7 @@ export default function ProgressPage() {
         )}
       </section>
 
-      <TotalBalance />
+      {balance.data ? <TotalBalance data={balance.data} /> : balance.error ? <ErrorState message={balance.error} onRetry={balance.reload} /> : null}
 
       <section className="section stack" aria-label={t('Intake', 'Inname')}>
         <h2>{t('Intake', 'Inname')}</h2>

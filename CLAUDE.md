@@ -99,6 +99,8 @@ approach and adapt it. There is no shared package between the two repos; copying
   maintenance still leave today out.
 - The total balance (`sumBalance` in `targets.ts`, `GET /api/balance`) covers every day ticked as complete, against what the
   day burns, never against the target. It is added up on every read and not stored.
+- Losing or gaining (`weightPeriods` in `targets.ts`, sent along with `GET /api/balance`): the trend weight decides, the
+  calories only without enough weigh-ins. Calories are compared as an average per complete day, never as a total.
 - An own macro split (`macroSplit`, whole % adding up to 100) replaces protein per kg and carb cycling, and applies to the
   whole day's target, training included. Its grams come from `macroGrams` in `shared/nutrition.ts`, which the profile
   page uses too.
