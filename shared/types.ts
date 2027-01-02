@@ -386,7 +386,19 @@ export interface ProgressResponse {
   tdee: { weekStart: string; baseKcal: number; formulaKcal: number; adaptiveKcal: number | null }[];
 }
 
-/** Eaten against burned, added up over all days ticked as complete. */
+/** Losing or gaining over a period (`weightPeriods` in server/services/targets.ts). */
+export interface WeightPeriod {
+  id: '4w' | '3m' | 'all';
+  /** What the scale says, else the calories; null without enough of either. */
+  direction: 'down' | 'up' | 'stable' | null;
+  source: 'scale' | 'calories' | null;
+  /** The change of the trend weight between two weigh-ins. */
+  scale: { from: string; to: string; changeKg: number; perWeekKg: number } | null;
+  /** The average balance a day over the complete days, and what that comes to a week in kg. */
+  calories: { days: number; perDayKcal: number; perWeekKg: number } | null;
+}
+
+/** Eaten against burned, added up over all days ticked as complete, and whether you are losing or gaining. */
 export interface BalanceResponse {
   /** The profile lacks what is needed to know what a day burns. */
   missing: boolean;
@@ -405,6 +417,10 @@ export interface BalanceResponse {
     steps: { kcal: number; date: string }[];
     toNextKcal: number;
   } | null;
+  /** Every day that counts, oldest first: its own balance and the total up to and including it. */
+  line: { date: string; balanceKcal: number; totalKcal: number }[];
+  /** Losing or gaining, per period. */
+  periods: WeightPeriod[];
   /** Open Strength can't be reached, so its training is missing from what was burned. */
   trainingUnknown: boolean;
 }

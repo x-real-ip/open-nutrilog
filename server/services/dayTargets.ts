@@ -7,7 +7,7 @@ import { langOf, pick, type Lang } from '../i18n.ts';
 import { addDays, daySchema, daysBetween, today } from './days.ts';
 import { getProfile, timeZoneOf } from './profile.ts';
 import { listMeals } from './meals.ts';
-import { activityEnergy, adaptiveTdee, bmr, carryNextDay, carryOver, dailyTarget, ewma, mealTargets, sumBalance, workoutEnergy, type Activity, type Carry, type CarryDay, type AdaptiveResult, type Body, type Target, type TargetSettings, type Workout } from './targets.ts';
+import { activityEnergy, adaptiveTdee, bmr, carryNextDay, carryOver, dailyTarget, ewma, mealTargets, sumBalance, weightPeriods, workoutEnergy, type Activity, type Carry, type CarryDay, type AdaptiveResult, type Body, type Target, type TargetSettings, type Workout } from './targets.ts';
 
 /** Monday of the week a day is in. */
 export function weekStart(day: string): string {
@@ -459,25 +459,29 @@ export async function daySummaries(from: string, to: string, opts: { carry?: boo
 }
 
 /**
- * The energy balance over all days ever ticked as complete, today included once it is ticked. Added up from the days
- * on every read, so correcting an old day is enough.
+ * The energy balance over all days ever ticked as complete, today included once it is ticked, and next to the weigh-ins
+ * whether you are losing or gaining. Added up from the days on every read, so correcting an old day is enough.
  */
 export async function totalBalance(): Promise<BalanceResponse> {
   const p = await getProfile();
-  const missing = missingFields(p, (await weighIns()).length > 0).length > 0;
+  const weights = await weighIns();
+  const missing = missingFields(p, weights.length > 0).length > 0;
   const now = today(timeZoneOf(p));
   const first = await one<{ day: string | null }>(
     'SELECT min(m.day) AS day FROM day_marks m WHERE m.complete AND m.day <= $1 AND EXISTS (SELECT 1 FROM diary_entries e WHERE e.day = m.day)',
     [now],
   );
-  if (missing || !first?.day) return { missing, total: null, trainingUnknown: false };
+  if (missing || !first?.day) return { missing, total: null, line: [], periods: weightPeriods(now, weights, []), trainingUnknown: false };
   const { days } = await daySummaries(first.day, now, { carry: false });
-  const counted = days.filter((d) => d.logged && d.complete && d.maintenanceKcal !== null);
+  const counted = days.filter((d) => d.logged && d.complete && d.maintenanceKcal !== null).map((d) => ({ date: d.date, eatenKcal: d.kcal, burnKcal: d.maintenanceKcal! }));
+  let running = 0;
   // Open Strength is down: its training and activities are missing from what was burned.
   const link = await linkedActivities(first.day, now).catch(() => NO_ACTIVITIES);
   return {
     missing,
-    total: sumBalance(counted.map((d) => ({ date: d.date, eatenKcal: d.kcal, burnKcal: d.maintenanceKcal! }))),
+    total: sumBalance(counted),
+    line: counted.map((d) => ({ date: d.date, balanceKcal: d.eatenKcal - d.burnKcal, totalKcal: (running += d.eatenKcal - d.burnKcal) })),
+    periods: weightPeriods(now, weights, counted),
     trainingUnknown: link.status === 'down',
   };
 }

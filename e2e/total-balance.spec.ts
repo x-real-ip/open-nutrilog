@@ -1,4 +1,5 @@
-// The total calorie balance on Progress in both languages: only ticked days, and the day 7700 kcal was reached.
+// Progress in both languages: losing or gaining, and the total calorie balance (only ticked days, and the day 7700 kcal
+// was reached).
 import { expect, test } from '@playwright/test';
 
 test.beforeEach(async ({ request }) => {
@@ -42,6 +43,20 @@ for (const lang of ['en', 'nl'] as const) {
     await expect(balance).toContainText(T('6868 kcal to go to 15400 kcal less.', 'Nog 6868 kcal tot 15400 kcal minder.'));
     const reached = new Date(`${addDays(today, -10)}T12:00:00Z`).toLocaleDateString(T('en-GB', 'nl-NL'), { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
     await expect(balance.locator('.list-row')).toHaveText([`${reached}−7700 kcal`]);
+    await expect(balance.getByRole('img', { name: T('Balance day by day, added up', 'Balans van dag tot dag, opgeteld') })).toBeVisible();
+
+    // Too little to tell yet; with weigh-ins the scale does, and saving one updates it right away.
+    const direction = page.getByRole('region', { name: T('Losing or gaining?', 'Val je af of kom je aan?') });
+    await expect(direction).toContainText(T('Not enough data yet.', 'Nog te weinig gegevens.'));
+    const entries = Array.from({ length: 20 }, (_, i) => ({ date: addDays(today, i - 20), weightKg: 84 - i * 0.1 }));
+    expect((await request.post('/api/body-weights/import', { data: { entries } })).ok()).toBeTruthy();
+    await page.reload();
+    await expect(direction).toContainText(T('You are losing weight', 'Je valt af'));
+    await expect(direction).toContainText(T('Calories: fewer than 7 complete days', 'Calorieën: minder dan 7 complete dagen'));
+    await page.getByLabel(T('Weight today in kg', 'Gewicht vandaag in kg')).fill('110');
+    await page.getByRole('button', { name: T('Save today', 'Vandaag opslaan') }).click();
+    await expect(direction).toContainText(T('You are gaining weight', 'Je komt aan'));
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${lang}.png`, fullPage: true });
     expect(errors).toEqual([]);
   });
 }

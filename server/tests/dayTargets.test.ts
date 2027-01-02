@@ -233,9 +233,10 @@ test('adaptive maintenance after 28 days of stable weight on 2600 kcal, at most 
 });
 
 test('total balance: every day ticked as complete, however long ago, against what it burned', async () => {
-  assert.deepEqual((await call('GET', '/api/balance')).body, { missing: true, total: null, trainingUnknown: false });
+  const none = [{ id: '4w', direction: null, source: null, scale: null, calories: null }];
+  assert.deepEqual((await call('GET', '/api/balance')).body, { missing: true, total: null, line: [], periods: none, trainingUnknown: false });
   await call('PUT', '/api/profile', { ...spec, carryMode: 'day' });
-  assert.deepEqual((await call('GET', '/api/balance')).body, { missing: false, total: null, trainingUnknown: false });
+  assert.deepEqual((await call('GET', '/api/balance')).body, { missing: false, total: null, line: [], periods: none, trainingUnknown: false });
 
   // Maintenance is 2422 for this person: 1422 less on each of six days, spread over more than a year.
   const days = [400, 300, 200, 100, 50, 2].map((n) => addDays(today, -n));
@@ -254,6 +255,8 @@ test('total balance: every day ticked as complete, however long ago, against wha
     steps: [{ kcal: -7700, date: days[5] }],
     toNextKcal: 15400 - 8532,
   });
+  const { line } = (await call('GET', '/api/balance')).body;
+  assert.deepEqual([line.length, line[0], line[5]], [6, { date: days[0], balanceKcal: -1422, totalKcal: -1422 }, { date: days[5], balanceKcal: -1422, totalKcal: -8532 }]);
 
   // Today counts once it is ticked; taking a tick away takes the day out again. Training counts as burned.
   await eat(today, 2422);
