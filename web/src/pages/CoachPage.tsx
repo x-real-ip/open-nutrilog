@@ -10,6 +10,7 @@ const prompts = () => [
   t('How am I doing?', 'Hoe gaat het?'),
   t('Explain my target', 'Leg mijn doel uit'),
   t('Am I eating enough protein?', 'Eet ik genoeg eiwit?'),
+  t('Which foods give me the most calories?', 'Waar krijg ik de meeste calorieën van?'),
   t('Is my pace right for my training?', 'Past mijn tempo bij mijn training?'),
   t('Ideas for a high-protein lunch', 'Ideeën voor een eiwitrijke lunch'),
 ];
@@ -95,8 +96,8 @@ export default function CoachPage() {
         <div className="panel stack" style={{ marginBottom: 16 }}>
           <p style={{ margin: 0 }}>
             {t(
-              'Ask about your intake, your target, protein or your pace. The answers are based on what you logged, your weight and, when linked, your training in Open Strength.',
-              'Vraag naar je inname, je doel, eiwit of je tempo. De antwoorden zijn gebaseerd op wat je gelogd hebt, je gewicht en, als die gekoppeld is, je training in Open Strength.',
+              'Ask about your intake, your target, protein or your pace, for any period. The coach looks up what it needs in everything you logged: food, weight, fasts, recipes and, when linked, your training from Open Strength. It can’t change anything.',
+              'Vraag naar je inname, je doel, eiwit of je tempo, over elke periode. De coach zoekt op wat nodig is in alles wat je gelogd hebt: eten, gewicht, vasten, recepten en, als die gekoppeld is, je training uit Open Strength. Wijzigen kan hij niets.',
             )}
           </p>
           <p className="faint small" style={{ margin: 0 }}>
@@ -104,6 +105,8 @@ export default function CoachPage() {
               'The coach explains your targets but never sets them; a suggested change goes through the target engine and waits for your confirmation.',
               'De coach legt je doelen uit maar stelt ze nooit vast; een voorgestelde wijziging gaat door de doelberekening en wacht op jouw bevestiging.',
             )}
+            {info.aiConfigured &&
+              t(' What it looks up is sent to your AI provider.', ' Wat hij opzoekt, gaat naar je AI-provider.')}
             {!info.aiConfigured &&
               t(
                 ' AI is off, so the coach only shows facts from your data. Turn on AI in Profile → AI settings.',

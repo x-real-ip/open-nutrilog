@@ -55,6 +55,7 @@ const { buildApp } = await import('../app.ts');
 const { addDays } = await import('../services/days.ts');
 const { weekStart } = await import('../services/dayTargets.ts');
 const { clearStrengthCache, flushOutbox } = await import('../services/strength.ts');
+const { coachTools } = await import('../services/coachTools.ts');
 
 await openDb(testDb.url);
 await initAuth();
@@ -323,4 +324,24 @@ test('linking never brings Open Strength\'s weigh-ins or profile here', async ()
   const entries = (await call('GET', '/api/body-weights')).body.entries;
   assert.deepEqual(entries.map((e: any) => [e.date, e.weightKg]), [['2026-10-08', 83]], 'only the weigh-ins made here');
   assert.ok(received.length > 0 && received.every((r) => r.method === 'GET' && !/body-weights|profile/.test(r.url)), 'neither is asked for');
+});
+
+test('the coach can look up workouts and other activities, and hears when Open Strength is down', async () => {
+  const look = async () => (await coachTools.find((t) => t.name === 'get_training')!.run({ from: addDays(today, -7), to: today })).text;
+  link(true);
+  workouts = [{ id: 1, date: addDays(today, -1), startedAt: '', finishedAt: '', status: 'completed', durationMinutes: 62, dayName: 'Upper A', isDeload: false, totalSets: 18, volumeKg: 7450.4 }];
+  activities = [
+    { id: 1, date: today, name: 'Cycling', category: 'cycling', minutes: 40, met: 7 },
+    { id: 2, date: today, name: 'Walk', category: 'walking', minutes: 30, met: 3.5 },
+  ];
+  await call('PUT', `/api/days/${addDays(today, -3)}/mark`, { training: true });
+  const text = await look();
+  assert.ok(text.includes(`${addDays(today, -1)} | Upper A | 62 | 18 | 7450 | no`), text);
+  assert.ok(text.includes(`${today} | Cycling | 40 | 7`), text);
+  assert.ok(text.includes(`${addDays(today, -3)} training`), text);
+  assert.doesNotMatch(text, /Walk /);
+  assert.ok(received.every((r) => r.method === 'GET'));
+  clearStrengthCache();
+  strengthDown = true;
+  assert.match(await look(), /not reachable/);
 });
