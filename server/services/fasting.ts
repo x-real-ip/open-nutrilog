@@ -41,6 +41,12 @@ export async function getFasting(): Promise<FastingState> {
   return { current: current ? toFast(current) : null, recent: recent.map((r) => toFast(r)) };
 }
 
+/** Fasts that started between two instants, oldest first, with the one still running. */
+export async function fastsBetween(from: Date, to: Date): Promise<Fast[]> {
+  await settle();
+  return (await all<any>('SELECT * FROM fasts WHERE started_at >= $1 AND started_at < $2 ORDER BY started_at, id', [from, to])).map((r) => toFast(r));
+}
+
 /** An instant that is not in the future and at most 72 hours back. */
 function pastInstant(iso: string | null | undefined, what: { en: string; nl: string }): Date {
   if (!iso) return new Date();

@@ -121,6 +121,12 @@ approach and adapt it. There is no shared package between the two repos; copying
   user confirms. Photos are kept only when `storePhotos` is on.
   A nutrition label read from a photo (`services/labelAi.ts`) only fills in the product form; the user checks and
   saves it, and label photos are never kept.
+- The coach looks things up itself with the tools in `services/coachTools.ts`; `complete()` runs the rounds, for both
+  providers. Those tools only read: never add one that writes. They check their own input (the model wrote it), cap
+  what one answer holds, and read Open Strength only through `services/strength.ts`. New data that you log in the app
+  belongs in a tool too. Lookups end after a few rounds or 30 seconds (a proxy gives up after 60), each round checks
+  the budget, and the conversation in the loop is only appended to (thinking blocks are bound to it). A model
+  without tool calling answers from `nutritionFacts()` alone, so the basics stay there.
 - The e2e tests run against `e2e/fake-ai.mjs`, never a real provider.
 
 ## Suggestions

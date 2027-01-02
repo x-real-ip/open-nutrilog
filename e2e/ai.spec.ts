@@ -44,8 +44,13 @@ for (const lang of ['en', 'nl'] as const) {
     await expect(page.getByRole('region', { name: T('Total of the day', 'Totaal van de dag') })).toContainText('1724 / 1982 kcal');
     await expect(page.getByRole('button', { name: new RegExp(T('dragon fruit', 'drakenvrucht')) })).toContainText(T('AI estimate', 'AI-schatting'));
 
-    // The coach suggests a slower cut; Apply shows what the target engine makes of it; Confirm saves it.
+    // The coach looks up what was logged.
     await page.getByRole('navigation', { name: T('Main menu', 'Hoofdmenu') }).getByRole('link', { name: 'Coach' }).click();
+    await expect(page.getByText(T('What it looks up is sent to your AI provider.', 'Wat hij opzoekt, gaat naar je AI-provider.'))).toBeVisible();
+    await page.getByRole('button', { name: T('Which foods give me the most calories?', 'Waar krijg ik de meeste calorieën van?') }).click();
+    await expect(page.getByText(T('Mostly from Test bread: 168 kcal.', 'Vooral van Testbrood: 168 kcal.'))).toBeVisible();
+
+    // It suggests a slower cut; Apply shows what the target engine makes of it; Confirm saves it.
     await page.getByRole('button', { name: T('How am I doing?', 'Hoe gaat het?') }).click();
     const suggestion = page.getByRole('region', { name: T('Suggestion', 'Voorstel') }).or(page.locator('.suggestion'));
     await expect(suggestion).toContainText(T('lose fat, 0.25 % a week', 'afvallen, 0,25 % per week'));
